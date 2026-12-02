@@ -1,0 +1,33 @@
+[COW SHARE] va=0x802000 parent_pa=0x804a4000 child_pa=0x804a4000 ref=2 parent_flags=0x1d3 child_flags=0x113
+[COW COPY] va=0x7ffff000 old_pa=0x805a5000 new_pa=0x805ad000 old_ref=2->1 new_ref=1 flags=0x17
+[COW COPY] va=0x802000 old_pa=0x804a4000 new_pa=0x805ae000 old_ref=2->1 new_ref=1 flags=0x57
+[COW REUSE] va=0x7ffff000 pa=0x805a5000 ref=1 flags=0xd7
+Test 1: child write isolation PASS
+[COW REUSE] va=0x802000 pa=0x804a4000 ref=1 flags=0xd7
+[COW SHARE] va=0x802000 parent_pa=0x804a4000 child_pa=0x804a4000 ref=2 parent_flags=0x1d3 child_flags=0x113
+[COW COPY] va=0x7ffff000 old_pa=0x805a5000 new_pa=0x805ad000 old_ref=2->1 new_ref=1 flags=0x17
+[COW REUSE] va=0x7ffff000 pa=0x805a5000 ref=1 flags=0xd7
+[COW COPY] va=0x802000 old_pa=0x804a4000 new_pa=0x805ae000 old_ref=2->1 new_ref=1 flags=0xd7
+Test 2: parent write isolation PASS
+[COW SHARE] va=0x802000 parent_pa=0x805ae000 child_pa=0x805ae000 ref=2 parent_flags=0x1d3 child_flags=0x113
+[COW COPY] va=0x7ffff000 old_pa=0x805a5000 new_pa=0x805ac000 old_ref=2->1 new_ref=1 flags=0x17
+[COW REUSE] va=0x7ffff000 pa=0x805a5000 ref=1 flags=0xd7
+[COW REUSE] va=0x802000 pa=0x805ae000 ref=1 flags=0xd7
+Test 3: single reference write PASS
+[COW SHARE] va=0x802000 parent_pa=0x805ae000 child_pa=0x805ae000 ref=2 parent_flags=0x1d3 child_flags=0x113
+[COW COPY] va=0x7ffff000 old_pa=0x805a5000 new_pa=0x805ac000 old_ref=2->1 new_ref=1 flags=0x17
+[COW SHARE] va=0x802000 parent_pa=0x805ae000 child_pa=0x805ae000 ref=3 parent_flags=0x113 child_flags=0x113
+[COW REUSE] va=0x7ffff000 pa=0x805a5000 ref=1 flags=0xd7
+[COW COPY] va=0x7ffff000 old_pa=0x805ac000 new_pa=0x805b5000 old_ref=2->1 new_ref=1 flags=0x17
+[COW COPY] va=0x802000 old_pa=0x805ae000 new_pa=0x805b6000 old_ref=3->2 new_ref=1 flags=0x57
+[COW REUSE] va=0x7ffff000 pa=0x805ac000 ref=1 flags=0xd7
+[COW COPY] va=0x802000 old_pa=0x805ae000 new_pa=0x805ad000 old_ref=2->1 new_ref=1 flags=0x57
+Test 4: nested fork PASS
+[COW REUSE] va=0x802000 pa=0x805ae000 ref=1 flags=0xd7
+[COW SHARE] va=0x802000 parent_pa=0x805ae000 child_pa=0x805ae000 ref=2 parent_flags=0x1d3 child_flags=0x113
+[COW COPY] va=0x7ffff000 old_pa=0x805a5000 new_pa=0x805ac000 old_ref=2->1 new_ref=1 flags=0x17
+[COW REUSE] va=0x7ffff000 pa=0x805a5000 ref=1 flags=0xd7
+[COW REUSE] va=0x802000 pa=0x805ae000 ref=1 flags=0xd7
+[COW KWRITE] va=0x802004 COW resolved before kernel write
+Test 5: kernel write to user memory PASS
+init check memory pass.

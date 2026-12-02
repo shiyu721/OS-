@@ -1,0 +1,7 @@
+  status   0x00040020
+  epc      0x00800798
+  tval 0x00800bf8
+  cause    0x0000000f
+Child exit code: -9
+Test 6: read-only page protection PASS
+init check memory pass.

@@ -185,6 +185,9 @@
 #define PTE_D 0x080    // Dirty
 #define PTE_SOFT 0x300 // Reserved for Software
 
+// lab5 Challenge 2411690: Copy on Write
+#define PTE_COW 0x100
+
 #define PTE_PPN_SHIFT 10
 
 #define PTE_TABLE(PTE) (((PTE) & (PTE_V | PTE_R | PTE_W | PTE_X)) == PTE_V)
@@ -242,9 +245,9 @@
 #define barrier() __asm__ __volatile__("fence" ::: "memory")
 
 static inline void
-lsatp(unsigned int pgdir)
+lsatp(unsigned long pgdir)
 {
-  write_csr(satp, SATP32_MODE | (pgdir >> RISCV_PGSHIFT));
+  write_csr(satp, 0x8000000000000000 | (pgdir >> RISCV_PGSHIFT));
 }
 
 #endif
