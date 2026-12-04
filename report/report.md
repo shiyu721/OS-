@@ -522,7 +522,7 @@ Lab2 的 Sv39 地址翻译关注 guest 虚拟地址到 guest 物理地址的转�
 - 理论与验收：说明 TCG 将 guest 指令转换为宿主机可执行代码并缓存翻译块，Sv39 则负责 guest 虚拟地址到 guest 物理地址的翻译。保留真实截图和断点排错记录，解释实际地址与视频不同的原因。
 ````
 
-### Challenge：Copy on Write（写时复制）
+### Challenge 1：Copy on Write（写时复制）
 
 **负责人**  2411690－白诗雨
 
@@ -841,6 +841,26 @@ make qemu 2>&1 | tee cow_protect.log
 | 内存检查 | init check memory pass. |
 
 程序通过 `waitpid` 检查非法写入子进程的退出码，并断言父进程只读数据保持原值。这里的 trapframe 是预期的保护性异常，不是 kernel panic。
+
+### Challenge 2：说明该用户程序是何时被预先加载到内存中的？与我们常用操作系统的加载有何区别，原因是什么？
+
+**负责人**  2411564－刘欣怡
+
+以 cowtest 为例，该用户程序通过三步预先加载到内存中。
+1.在编译链接阶段，用户程序被编译成 ELF文件，并通过 Makefile/链接脚本以二进制对象形式嵌入内核镜像，例如形成 _binary_obj_user_cowtest_start 这类符号。
+2.在QEMU 启动阶段，bootloader 把整个内核镜像读入物理内存，因此用户程序的 ELF 副本也随内核一起进入了物理内存，但它还只是内核地址空间中的一份 ELF 数据。
+3.在execve 阶段，内核执行 kernel_execve / do_execve，最终调用 load_icode。load_icode 解析 ELF program header，为 PT_LOAD 段分配物理页、建立用户页表映射，并把 ELF 段内容复制到新分配的用户物理页中。之后返回用户态执行。
+
+与我们常用操作系统的区别
+
+| 项目 | ucore | 常用 OS（如 Linux） |
+|---|---|---|
+| 可执行文件位置 | 编译时嵌入内核镜像 | 文件系统中 |
+| 加载时机 | execve 时 load_icode 解析并复制 ELF 段 | execve 读 ELF，建立 VMA，文件页通常按需缺页读入 |
+| 加载方式 | eager copy，一次性分配并复制段 | demand paging，代码/数据页首次访问时从文件/page cache 读入 |
+| 文件映射 | 基本没有文件页 COW | 私有文件映射使用 COW，Dirty COW 就与这类路径相关 |
+
+原因：ucore 实验没有完整文件系统和按需分页，所以用户程序作为内核镜像的一部分预置，load_icode 直接从内存中的 ELF 副本复制到用户地址空间。常用 OS 则从文件系统读 ELF，并常用 mmap 和缺页实现按需加载。
 
 ## 六、实验总结与收获
 
