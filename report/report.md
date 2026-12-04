@@ -847,9 +847,10 @@ make qemu 2>&1 | tee cow_protect.log
 **负责人**  2411564－刘欣怡
 
 以 cowtest 为例，该用户程序通过三步预先加载到内存中。
-1.在编译链接阶段，用户程序被编译成 ELF文件，并通过 Makefile/链接脚本以二进制对象形式嵌入内核镜像，例如形成 _binary_obj_user_cowtest_start 这类符号。
-2.在QEMU 启动阶段，bootloader 把整个内核镜像读入物理内存，因此用户程序的 ELF 副本也随内核一起进入了物理内存，但它还只是内核地址空间中的一份 ELF 数据。
-3.在execve 阶段，内核执行 kernel_execve / do_execve，最终调用 load_icode。load_icode 解析 ELF program header，为 PT_LOAD 段分配物理页、建立用户页表映射，并把 ELF 段内容复制到新分配的用户物理页中。之后返回用户态执行。
+
+1. **在编译链接阶段**：用户程序被编译成 ELF 文件，并通过 Makefile/链接脚本以二进制对象形式嵌入内核镜像，例如形成 `_binary_obj_user_cowtest_start` 这类符号。
+2. **在 QEMU 启动阶段**：bootloader 把整个内核镜像读入物理内存，因此用户程序的 ELF 副本也随内核一起进入了物理内存，但它还只是内核地址空间中的一份 ELF 数据。
+3. **在 execve 阶段**：内核执行 `kernel_execve` / `do_execve`，最终调用 `load_icode`。`load_icode` 解析 ELF program header，为 `PT_LOAD` 段分配物理页、建立用户页表映射，并把 ELF 段内容复制到新分配的用户物理页中。之后返回用户态执行。
 
 与我们常用操作系统的区别
 
