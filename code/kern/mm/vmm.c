@@ -278,13 +278,6 @@ static int cow_resolve(struct mm_struct *mm, uintptr_t addr)
         // Restore write permission without allocating a new page.
         ret = page_insert(mm->pgdir, old_page, la, perm);
 
-        if (ret == 0) {
-            cprintf("[COW REUSE] va=0x%lx pa=0x%lx ref=%d flags=0x%lx\n",
-                    (unsigned long)la,
-                    (unsigned long)page2pa(old_page),
-                    page_ref(old_page),
-                    (unsigned long)(*pte & 0x3FF));
-        }
 
     } else {
 
@@ -302,7 +295,6 @@ static int cow_resolve(struct mm_struct *mm, uintptr_t addr)
                PGSIZE);
 
         // Replace the current process's mapping.
-        int old_ref = page_ref(old_page);
         ret = page_insert(mm->pgdir, new_page, la, perm);
 
         if (ret != 0) {
@@ -310,14 +302,6 @@ static int cow_resolve(struct mm_struct *mm, uintptr_t addr)
             goto out;
         }
 
-        cprintf("[COW COPY] va=0x%lx old_pa=0x%lx new_pa=0x%lx old_ref=%d->%d new_ref=%d flags=0x%lx\n",
-                (unsigned long)la,
-                (unsigned long)page2pa(old_page),
-                (unsigned long)page2pa(new_page),
-                old_ref,
-                page_ref(old_page),
-                page_ref(new_page),
-                (unsigned long)(*pte & 0x3FF));
     }
 
 out:
@@ -395,8 +379,6 @@ bool copy_to_user(struct mm_struct *mm, void *dst,
             if (cow_resolve(mm, fault_addr) != 0)
                 goto out;
 
-            cprintf("[COW KWRITE] va=0x%lx COW resolved before kernel write\n",
-                    (unsigned long)fault_addr);
         }
 
         // Recheck the writable mapping.
