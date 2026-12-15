@@ -664,7 +664,7 @@ priority: (3.8s)
 Total Score: 60/60
 ```
 
-![官方评分 60/60](figures/01_grade.png)
+![官方评分 60/60](images/01_grade.png)
 
 > 图 1　官方 RR、Stride 和 priority 输出检查均通过，最终评分 60/60。
 
@@ -693,15 +693,15 @@ make qemu 2>&1 | tee stride-qemu.log
 
 RR 输出 `sched result: 1 1 1 1 1`，各进程累计执行次数较接近。Stride 第一次输出 `1 1 2 3 2`，存在明显波动；第二次输出 `1 2 3 3 4`，acc 随优先级单调增加，占比与理论比例最大偏差约 2.3 个百分点（按未四舍五入数据约 2.26）。`acc` 是循环累计计数，并非直接测得的 CPU 时间；`sched result` 是以第一个子进程计数为基准计算并近似四舍五入后的整数比例。结合宿主机固定集合的 15000 次调度实验，可验证比例调度的基本规律，但不宣称每次 QEMU 运行都严格满足权重比例。两种算法均正常完成用户进程退出及内存检查。
 
-![RR priority 实测](figures/02_rr_priority.png)
+![RR priority 实测](images/02_rr_priority.png)
 
 > 图 2　RR 实测各进程累计执行次数接近，比例为 1:1:1:1:1。
 
-![Stride 第一次实测](figures/03_stride_trial1.png)
+![Stride 第一次实测](images/03_stride_trial1.png)
 
 > 图 3　Stride 第一次实测存在波动，保留原始结果。
 
-![Stride 第二次实测](figures/04_stride_trial2.png)
+![Stride 第二次实测](images/04_stride_trial2.png)
 
 > 图 4　Stride 第二次实测累计执行次数随优先级递增。
 
@@ -785,23 +785,23 @@ make DEFS='-DTEST=schedbench -DTESTSTART=_binary_obj___user_schedbench_out_start
 
 FIFO 与 Stride 程序输出的平均周转时间分别为 202 和 182 ms，原因是整数除法截断，表中采用各任务原始数据求得的平均值。SJF 相比 FIFO 的平均周转时间降低约 18.5%，但平均响应时间增加；Stride 在本次负载中平均响应时间最短。四种策略总耗时均为 240 ms。RR 和 FIFO 的平均响应时间恰好相同，不代表一般情况下总是相同。Stride 测试中的子进程使用默认权重，权重差异另由 priority.c 验证。上述数据为单次测试，时钟粒度、创建开销、主动 yield 和 COW 日志都会影响结果，不将其推广为普遍性能排名。未直接测量纯就绪队列等待时间，不以周转减响应替代等待时间。
 
-![FIFO 性能测试](figures/05_fifo_bench.png)
+![FIFO 性能测试](images/05_fifo_bench.png)
 
 > 图 5　FIFO 四个任务均正常退出，平均周转时间输出为 202 ms。
 
-![SJF 性能测试](figures/06_sjf_bench.png)
+![SJF 性能测试](images/06_sjf_bench.png)
 
 > 图 6　SJF 平均周转时间输出为 165 ms。
 
-![RR 性能测试](figures/07_rr_bench.png)
+![RR 性能测试](images/07_rr_bench.png)
 
 > 图 7　RR 平均周转时间输出为 195 ms。
 
-![Stride 性能测试](figures/08_stride_bench.png)
+![Stride 性能测试](images/08_stride_bench.png)
 
 > 图 8　Stride 平均周转时间输出为 182 ms。
 
-![四种调度类名称确认](figures/09_scheduler_check.png)
+![四种调度类名称确认](images/09_scheduler_check.png)
 
 > 图 9　日志确认四次运行分别使用 FIFO、SJF、RR、Stride。
 
