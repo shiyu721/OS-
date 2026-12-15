@@ -1,0 +1,103 @@
+kern/mm/pmm.c:237:5: warning: switch condition has boolean value [-Wswitch-bool]
+  237 |     static_assert(KERNBASE % PTSIZE == 0 && KERNTOP % PTSIZE == 0);
+      |     ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+kern/debug/assert.h:24:5: note: expanded from macro 'static_assert'
+   24 |     switch (x) { case 0: case (x): ; }
+      |     ^       ~
+1 warning generated.
+kern/process/proc.c:187:5: warning: switch condition has boolean value [-Wswitch-bool]
+  187 |     static_assert(MAX_PID > MAX_PROCESS);
+      |     ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+kern/debug/assert.h:24:5: note: expanded from macro 'static_assert'
+   24 |     switch (x) { case 0: case (x): ; }
+      |     ^       ~
+1 warning generated.
+kern/syscall/syscall.c:45:29: warning: use of GNU 'missing =' extension in designator [-Wgnu-designator]
+   45 |     [SYS_exit]              sys_exit,
+      |                             ^
+      |                             = 
+kern/syscall/syscall.c:46:29: warning: use of GNU 'missing =' extension in designator [-Wgnu-designator]
+   46 |     [SYS_fork]              sys_fork,
+      |                             ^
+      |                             = 
+kern/syscall/syscall.c:47:29: warning: use of GNU 'missing =' extension in designator [-Wgnu-designator]
+   47 |     [SYS_wait]              sys_wait,
+      |                             ^
+      |                             = 
+kern/syscall/syscall.c:48:29: warning: use of GNU 'missing =' extension in designator [-Wgnu-designator]
+   48 |     [SYS_exec]              sys_exec,
+      |                             ^
+      |                             = 
+kern/syscall/syscall.c:49:29: warning: use of GNU 'missing =' extension in designator [-Wgnu-designator]
+   49 |     [SYS_yield]             sys_yield,
+      |                             ^
+      |                             = 
+kern/syscall/syscall.c:50:29: warning: use of GNU 'missing =' extension in designator [-Wgnu-designator]
+   50 |     [SYS_kill]              sys_kill,
+      |                             ^
+      |                             = 
+kern/syscall/syscall.c:51:29: warning: use of GNU 'missing =' extension in designator [-Wgnu-designator]
+   51 |     [SYS_getpid]            sys_getpid,
+      |                             ^
+      |                             = 
+kern/syscall/syscall.c:52:29: warning: use of GNU 'missing =' extension in designator [-Wgnu-designator]
+   52 |     [SYS_putc]              sys_putc,
+      |                             ^
+      |                             = 
+kern/syscall/syscall.c:53:29: warning: use of GNU 'missing =' extension in designator [-Wgnu-designator]
+   53 |     [SYS_pgdir]             sys_pgdir,
+      |                             ^
+      |                             = 
+kern/syscall/syscall.c:54:29: warning: use of GNU 'missing =' extension in designator [-Wgnu-designator]
+   54 |     [SYS_gettime]           sys_gettime,
+      |                             ^
+      |                             = 
+kern/syscall/syscall.c:55:30: warning: use of GNU 'missing =' extension in designator [-Wgnu-designator]
+   55 |     [SYS_lab6_set_priority]  sys_lab6_set_priority,
+      |                              ^
+      |                              = 
+11 warnings generated.
+libs/printfmt.c:18:29: warning: use of GNU 'missing =' extension in designator [-Wgnu-designator]
+   18 |     [0]                     NULL,
+      |                             ^
+      |                             = 
+libs/defs.h:5:14: note: expanded from macro 'NULL'
+    5 | #define NULL ((void *)0)
+      |              ^
+libs/printfmt.c:19:29: warning: use of GNU 'missing =' extension in designator [-Wgnu-designator]
+   19 |     [E_UNSPECIFIED]         "unspecified error",
+      |                             ^
+      |                             = 
+libs/printfmt.c:20:29: warning: use of GNU 'missing =' extension in designator [-Wgnu-designator]
+   20 |     [E_BAD_PROC]            "bad process",
+      |                             ^
+      |                             = 
+libs/printfmt.c:21:29: warning: use of GNU 'missing =' extension in designator [-Wgnu-designator]
+   21 |     [E_INVAL]               "invalid parameter",
+      |                             ^
+      |                             = 
+libs/printfmt.c:22:29: warning: use of GNU 'missing =' extension in designator [-Wgnu-designator]
+   22 |     [E_NO_MEM]              "out of memory",
+      |                             ^
+      |                             = 
+libs/printfmt.c:23:29: warning: use of GNU 'missing =' extension in designator [-Wgnu-designator]
+   23 |     [E_NO_FREE_PROC]        "out of processes",
+      |                             ^
+      |                             = 
+libs/printfmt.c:24:29: warning: use of GNU 'missing =' extension in designator [-Wgnu-designator]
+   24 |     [E_FAULT]               "segmentation fault",
+      |                             ^
+      |                             = 
+libs/printfmt.c:25:29: warning: use of GNU 'missing =' extension in designator [-Wgnu-designator]
+   25 |     [E_INVAL_ELF]           "invalid elf file",
+      |                             ^
+      |                             = 
+libs/printfmt.c:26:29: warning: use of GNU 'missing =' extension in designator [-Wgnu-designator]
+   26 |     [E_KILLED]              "process is killed",
+      |                             ^
+      |                             = 
+libs/printfmt.c:27:29: warning: use of GNU 'missing =' extension in designator [-Wgnu-designator]
+   27 |     [E_PANIC]               "panic failure",
+      |                             ^
+      |                             = 
+10 warnings generated.

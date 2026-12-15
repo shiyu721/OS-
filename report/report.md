@@ -4,35 +4,35 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 实验名称 | Lab5：用户程序、系统调用与写时复制 |
+| 实验名称 | Lab6：进程调度、Round Robin 与 Stride Scheduling |
 | 小组成员 | 2411564－刘欣怡、2411846－鞠昀慧、2411690－白诗雨 |
-| **完成日期** | 2026-12-01 |
+| 完成日期 | 2026-12-15 |
 
 ### 小组分工
 
-本次实验按照四个基础功能模块、双重 GDB 分支任务及 COW Challenge 组织分工，具体的代码工作和报告任务如下。
+本次实验包括调度器框架准备、RR 调度、Stride 调度和 Challenge 1 四部分。
 
-| 成员 | 实验与代码工作 |
+| 成员 | 实验与代码工作|
 | --- | --- |
-| 刘欣怡 | 功能一。检查系统调用分发、参数传递与用户态陷阱返回。 |
-| 鞠昀慧 | 功能二、功能三。核对 ELF 装载、用户地址空间创建及进程复制。 |
-| 白诗雨 | 功能四。核对退出、等待、让出与终止流程；完成双重 GDB、COW 专项测试及评分复测，整理日志。 |
+| 刘欣怡 | 功能模块一：前序代码迁移、PCB 字段及定时器节拍接口核对，调度框架分析。 |
+| 鞠昀慧 | 功能模块二：RR 五项接口、队列维护和时间片轮转分析。 |
+| 白诗雨 | 功能模块三与 Challenge 1：Stride 比较与斜堆、FIFO/SJF、运行验证及日志整理。 |
 
 | 成员 | 负责的报告部分 |
 | --- | --- |
-| 刘欣怡 | 系统调用的 SPEC 与 Prompt、陷阱入口与返回分析。 |
-| 鞠昀慧 | 用户程序装载与进程复制的 SPEC 与 Prompt、程序预加载思考题。 |
-| 白诗雨 | 进程控制的 SPEC 与 Prompt、双重 GDB、COW Challenge、调试记录与评分结果。 |
-| 三人共同 | 对照实验要求核对代码、报告与实验结果。 |
+| 刘欣怡 | 模块一 SPEC 与 Prompt、调度框架及初始化流程。 |
+| 鞠昀慧 | 模块二 SPEC 与 Prompt、RR 原理、时间片及拓展思考。 |
+| 白诗雨 | 模块三 SPEC 与 Prompt、Stride 证明、Challenge 1 对比、评分结果及调试记录。 |
+| 三人共同 | 核对代码、实验结果、报告与提交要求。 |
 
 ## 一、实验目的
 
-1. 在 Lab2 物理内存管理、Lab3 中断异常、Lab4 内核线程管理的基础上，实现独立用户地址空间及用户程序运行。
-2. 掌握 RISC-V U/S 特权级切换、系统调用 ABI、陷阱帧恢复和用户指针检查。
-3. 理解 ELF 装载、VMA、Sv39 页表与用户栈的关系。
-4. 实现 fork、exec、exit、wait、yield、kill 等进程生命周期操作，验证资源回收。
-5. 使用宿主机和客户机双重 GDB，跟踪 QEMU 的 ecall、sret 翻译及执行过程。
-6. 实现 COW 延迟复制、单引用优化和权限保护，并以专项测试验证其行为。
+1. 理解操作系统的处理器调度机制，掌握主动调度、被动调度与进程状态转换之间的关系。
+2. 在 Lab2–5 的物理内存管理、中断异常、进程管理和系统调用基础上，理解 Lab6 的通用调度器框架。
+3. 使用循环双向链表实现 Round Robin 时间片轮转，正确维护运行队列、剩余时间片与重新调度标志。
+4. 使用斜堆实现 Stride Scheduling，理解优先级与 CPU 份额的关系，以及 32 位 stride 环绕比较。
+5. 完成 Challenge 1，扩展 FIFO 与基于历史 CPU burst 预测的 SJF，通过相同工作负载比较调度策略的响应时间与周转时间。
+6. 使用官方评分、宿主机专项测试及 QEMU 实测验证实现。Challenge 2（CFS）按本次实验安排不实现。
 
 ## 二、实验环境与 AI 工具
 
@@ -41,869 +41,812 @@
 | 项目 | 配置 |
 | --- | --- |
 | 开发环境 | Windows + WSL Ubuntu |
-| 模拟平台 | QEMU virt，RV64，128 MiB RAM（设备树记录） |
-| 模拟器 | QEMU 4.1.1，OpenSBI v0.4 |
-| 工具链 | riscv64-unknown-elf-，GCC 16.1.0 |
-| 构建工具 | GNU Make 4.3 |
+| 模拟平台 | QEMU virt，RV64，单核 |
+| 模拟器 | QEMU 4.1.1 |
+| 工具链 | riscv64-unknown-elf-gcc 16.1.0 |
+| 构建工具 | GNU Make |
 | 分页与特权级 | Sv39，U/S 模式 |
-| 调试 | RISC-V GDB、宿主机 GDB、带符号的 QEMU |
-| 基础实验版本 | Lab5 普通 fork 实现 |
-| 扩展实验版本 | Lab5 COW 写时复制实现 |
-| 构建与验证 | GNU Make、课程评分及 COW 专项测试 |
+| 前序实验版本 | Lab5 COW 写时复制版本（lab5_submit.zip） |
+| 调度算法 | RR、Stride、FIFO、预测型 SJF |
+| 时间片 | MAX_TIME_SLICE = 5 tick，约 50 ms |
+| 验证方式 | make grade、priority.c、schedbench.c、宿主机调度测试 |
 
 ### 2.2 AI 工具与模型
 
-| 成员 | AI编程工具 | 底层模型记录 |
+| 成员 | AI 编程工具 | 底层模型记录 |
 | --- | --- | --- |
-| 刘欣怡 | Claude Code | GPT-6 |
-| 鞠昀慧 | ChatGPT | GPT-6.1 |
+| 刘欣怡 | ChatGPT  | GPT-6.2  |
+| 鞠昀慧 | ChatGPT  | GPT-6.2  |
 | 白诗雨 | ChatGPT | GPT-6.2 |
+
 
 ## 三、实验整体逻辑分析
 
 ### 3.1 本章节的逻辑主线
 
-Lab4 已实现 PCB、内核栈、线程首次运行和上下文切换。本实验进一步为用户进程建立独立 mm 和页表，通过 ELF 装载构造可执行映像，并使用 trapframe 将执行流交给 U 态。用户程序不能直接执行特权操作，通过 ecall 请求内核服务。内核执行系统调用后恢复现场，并通过 sret 返回用户程序。
+Lab5 已经实现用户进程创建、地址空间复制、系统调用和进程回收，但调度选择仍依赖对全局进程链表的扫描。Lab6 将调度机制和策略分离：通用层负责状态变化、临界区和上下文切换，调度类负责运行队列及下一进程选择。这样可以在不改变进程切换、地址空间切换和陷阱返回机制的情况下更换调度算法。
 
-基础版本的普通 fork 复制用户页，父子进程各自拥有独立地址空间；退出时释放地址空间引用，父进程通过 wait 回收剩余 PCB 与内核栈。Challenge 在此基础上将立即复制改为按需复制，不改变用户程序可见的 fork 语义。
+当前执行的普通进程不在等待运行队列中，但其 state 仍为 PROC_RUNNABLE；本实验没有单独的 PROC_RUNNING 枚举。时间片耗尽只设置 need_resched，由安全的调度点完成实际切换。RR 平等分配执行机会，Stride 按权重分配执行机会，Challenge 1 则进一步体现非抢占式调度与时间片抢占的区别。
 
 ### 3.2 功能的逐步实现
 
-1. **建立系统调用与异常返回机制。** 通过 `ecall` 进入内核，保存用户现场，检查调用号并分发服务，最终恢复现场并执行 `sret`。
-2. **创建首个用户进程。** 从 `init_main()` 进入 `user_main()`，装载嵌入内核的 ELF，构造独立用户页表、用户栈及初始陷阱帧。
-3. **复制用户进程。** 普通 fork 复制 VMA 与有效用户页，设置子进程返回值为 0；父进程返回子 PID。
-4. **完善进程控制及回收。** 退出时释放地址空间，等待时回收僵尸进程；让出与终止请求通过调度和陷阱返回路径处理。
-5. **完成分支与扩展任务。** 双重 GDB 跟踪 QEMU 的 ecall/sret 实现；COW 将立即复制改为按需复制，并验证权限与引用计数。
+1. 恢复前序 Lab2–5 代码与必要的 COW 依赖，同时保留 Lab6 教师提供的调度类接口。
+2. 完成 alloc_proc() 新增调度字段的初始化，并将时钟中断接入 sched_class_proc_tick()。
+3. 完成 RR 调度类，通过链表实现队尾入队、队首选择、时间片消耗及重新调度。
+4. 完成 Stride 调度类，通过斜堆选择最小 stride 的进程，按优先级计算步长，并处理整数环绕。
+5. 扩展 FIFO、SJF 两个调度类，构造统一测试负载，验证不同策略的性能差异。
+6. 使用官方 make grade 及专项运行日志形成验证闭环，整理实际问题、修复与实验结论。
 
 ### 3.3 实现顺序与实际执行顺序
 
-**（1）内核初始化与 initproc 首次运行**
+**（1）内核启动及调度器初始化**
 
 ```text
 kern_init
-  ├─ pmm_init → 物理内存与页表初始化
-  ├─ idt_init → 陷阱入口初始化
-  ├─ vmm_init → 虚拟内存管理初始化
-  ├─ proc_init → 创建 idleproc 与 initproc
-  └─ clock_init / intr_enable → cpu_idle → schedule → proc_run → switch_to
-       → forkret → forkrets → __trapret → sret
-       → kernel_thread_entry → init_main
+  → pmm_init → pic_init → idt_init → vmm_init
+  → sched_init → 绑定 sched_class → 初始化全局 rq
+  → proc_init → 创建 idleproc、initproc → wakeup_proc
+  → clock_init → intr_enable → cpu_idle
+  → schedule → pick_next → dequeue → proc_run → switch_to
 ```
 
-**（2）创建并运行首个用户程序**
+**（2）时钟中断触发抢占调度**
 
 ```text
-init_main → kernel_thread(user_main) → do_fork
-  → 创建并唤醒新内核线程
-  → init_main 调用 do_wait，等待并触发调度
-  → schedule → proc_run → switch_to
-  → forkret → forkrets → __trapret → sret
-  → kernel_thread_entry → user_main
-  → kernel_execve → do_execve → load_icode
-  → kernel_execve 搬运新 trapframe → forkrets
-  → __trapret → sret → 用户程序（U 态）
+用户进程运行 → 时钟中断 → __alltraps → SAVE_ALL
+  → trap → trap_dispatch → interrupt_handler
+  → clock_set_next_event → ticks++ → sched_class_proc_tick
+  → RR_proc_tick / stride_proc_tick → need_resched
+  → trap 返回前检查调度标志 → schedule
+  → enqueue（仍可运行且非 idle）→ pick_next → dequeue
+  → proc_run（若 next != current）→ switch_to
+  → 被恢复进程继续原内核执行流 → __trapret → sret（适用时）
 ```
 
-**（3）系统调用的进入与返回**
+**（3）主动调度与进程唤醒**
 
-```text
-用户程序（U 态）→ ecall → __alltraps → SAVE_ALL
-  → trap → exception_handler → syscall → sys_* → do_*（如有）
-  → trap 返回（必要时调度）→ __trapret → RESTORE_ALL
-  → sret → 用户程序（U 态）
-```
-
-上述第三条路径以正常返回的系统调用为例；exit 不返回原用户调用点，成功的 exec 从新映像入口执行。
-
-exec 成功后替换当前进程映像，不产生新 PID；fork 创建新进程，父进程得到子 PID，子进程得到 0。exit 与 wait 共同完成两阶段回收。
+`do_wait()` 在无可回收子进程但仍有子进程时进入睡眠并调用 schedule；`do_exit()` 进入僵尸状态并放弃 CPU；`do_yield()` 设置 need_resched，在用户态返回路径调用调度器。等待事件满足时 wakeup_proc 将非当前进程加入就绪队列。内核线程在本实验中不在任意中断位置强制抢占。trapframe 保存陷阱前现场，context 则用于内核执行流之间的切换，两者不能混同。
 
 ## 四、实验内容与实现
 
-### 功能模块一：系统调用与用户态陷阱返回
+### 功能模块一：调度器框架准备、代码更新与理解
 
 **负责人**  2411564－刘欣怡
 
-#### 模块功能描述
+#### 任务一：更新进程控制块初始化
 
-**涉及文件**  `kern/trap/trap.c`、`kern/trap/trapentry.S`、`kern/syscall/syscall.c`、`user/libs/syscall.c`（接口分析）。
-
-**需要实现的函数**
-
-```c
-void exception_handler(struct trapframe *tf);
-void syscall(void);
-static int sys_exit(uint64_t arg[]);
-static int sys_fork(uint64_t arg[]);
-static int sys_wait(uint64_t arg[]);
-static int sys_exec(uint64_t arg[]);
-static int sys_yield(uint64_t arg[]);
-static int sys_kill(uint64_t arg[]);
-static int sys_getpid(uint64_t arg[]);
-static int sys_putc(uint64_t arg[]);
-static int sys_pgdir(uint64_t arg[]);
-```
-
-**功能说明与 SPEC**
-
-用户库以 a0 保存系统调用号，a1～a5 保存参数，执行 ecall。内核识别 `CAUSE_USER_ECALL`，将 `tf->epc` 增加 4，再调用分发函数 `syscall()`。分发前检查编号和函数表，合法调用进入相应 `sys_*`，返回值写回 `tf->gpr.a0`。非法参数应返回错误，非法用户访问应终止用户进程，不能让内核因错误用户指针崩溃。
-
-| 系统调用 | 内核处理职责 |
-| --- | --- |
-| exit、fork、wait、exec | 退出、复制、等待、替换程序映像 |
-| yield、kill | 主动让出 CPU、请求终止目标进程 |
-| getpid、putc、pgdir | 获取 PID、输出字符、展示页表 |
-
-#### 最终提示词
-
-````text
-[PROMPT]
-实现 uCore RISC-V Lab5 的系统调用与用户态陷阱返回。填写 kern/syscall/syscall.c、kern/trap/trap.c 中 Lab5 function1 对应区域，并按指导书扩展 kern/trap/trapentry.S 的 RESTORE_ALL。继承 Lab3 的陷阱处理与 Lab4 的进程结构，保留实验标记、用户库 ABI、已有测试及评分脚本。将系统调用分发、异常分类和现场恢复分开实现。
-
-[RELY]
-数据结构和宏：struct trapframe、struct pushregs、current、SYS_exit、SYS_fork、SYS_wait、SYS_exec、SYS_yield、SYS_kill、SYS_getpid、SYS_putc、SYS_pgdir、NUM_SYSCALLS、E_INVAL、E_KILLED、CAUSE_USER_ECALL、SSTATUS_SPP、SSTATUS_SIE、SSTATUS_SPIE、REGBYTES。
-已有函数：do_exit()、do_fork()、do_wait()、do_execve()、do_yield()、do_kill()、cputchar()、print_pgdir()、trap_in_kernel()、print_trapframe()、schedule()。
-汇编与 CSR：SAVE_ALL、RESTORE_ALL、__alltraps、__trapret、forkrets、sscratch、sstatus、sepc、scause、stval、sret；沿用 36 个 RV64 字的陷阱帧布局。
-
-[GUARANTEE]
-- 实现 void exception_handler(struct trapframe *tf) 和 void syscall(void)。
-- 实现 static int sys_exit(uint64_t arg[])、sys_fork(uint64_t arg[])、sys_wait(uint64_t arg[])、sys_exec(uint64_t arg[])、sys_yield(uint64_t arg[])、sys_kill(uint64_t arg[])、sys_getpid(uint64_t arg[])、sys_putc(uint64_t arg[])、sys_pgdir(uint64_t arg[])，各包装函数返回 int。
-- 扩展 RESTORE_ALL，使内核线程和用户进程均可恢复现场，并保持原有陷阱帧偏移与入口约定。
-
-[SPECIFICATION]
-- exception_handler()：仅在 CAUSE_USER_ECALL 时将 tf->epc 增加 4，再调用 syscall()。基础版本中无法处理的用户异常打印现场并以 -E_KILLED 终止用户进程；无法处理的内核异常进入 panic。不能把所有异常都当成 ecall 或统一推进 EPC；后续 COW 缺页成功处理后需要重试原指令。
-- syscall()：从 current->tf->gpr.a0 读取调用号，从 a1～a5 组装 uint64_t 参数数组。先检查编号小于 NUM_SYSCALLS，再检查对应函数指针非空，非法编号返回 -E_INVAL。将合法调用的返回值写入陷阱帧 a0，不使用宿主机或 Linux 的系统调用编号代替课程 ABI。
-- sys_exit() 将 arg[0] 转换为退出码并交给 do_exit()；sys_fork() 将当前用户 sp 与 trapframe 传入 do_fork(0, ...)，由进程复制逻辑建立子进程返回现场。sys_wait() 将 PID 与退出码指针交给 do_wait()；sys_exec() 按名称地址、长度、ELF 地址、大小的顺序调用 do_execve()。用户指针由实际访问它的进程管理路径校验。
-- sys_yield()、sys_kill() 分别调用 do_yield()、do_kill()；sys_getpid() 返回 current->pid；sys_putc() 输出 arg[0] 对应字符并返回 0；sys_pgdir() 调用 print_pgdir() 后返回 0。
-- SAVE_ALL 与 RESTORE_ALL：保留通用寄存器及 CSR 的原有布局。进入内核后 sscratch 置零以区分嵌套内核陷阱。返回时先读取保存的 status 和 epc，清除 SIE，依据 SPP 分支：返回 U 态时将 sscratch 设置为陷阱帧上方的内核栈顶；返回 S 态时置零。恢复 sstatus、sepc 以及其他通用寄存器，最后恢复 sp，再执行 sret。不得提前启用中断或破坏尚未恢复的栈现场。
-- trap() 的衔接：保留 current->tf 的保存与恢复机制，使 syscall() 操作本次陷阱帧；在用户态返回路径检查退出和调度请求。验收时检查 hello、badarg、softint 等课程用例，并通过双重 GDB 验证 ecall 返回地址、a0 返回值及 U/S 特权级变化。
-````
-
-#### 实现迭代过程
-
-**遇到的问题。** 系统调用完成后必须跳过 ecall，但其他异常不能统一推进 EPC；用户态返回还需要恢复独立用户栈。
-
-**问题解决策略。** 明确 a0～a5 的 ABI、EPC 更新条件、SPP 与 sscratch 的约定；使用双重 GDB 核对返回地址。
-
-**最终结果。** hello、badarg 等课程测试通过，双重 GDB 观测到 U→S→U。
-
-#### 实现说明
-
-`SAVE_ALL` 保存通用寄存器及 sstatus、sepc、scause、stval 对应现场。U 态进入内核时使用 `csrrw sp, sscratch, sp` 交换栈指针；S 态陷阱按内核栈路径处理。`trap()` 暂存原 `current->tf`，令其指向本次陷阱帧，使系统调用能访问用户参数。处理结束后恢复旧指针，并检查退出及调度请求。
-
-`RESTORE_ALL` 根据 SPP 判断返回目标，恢复寄存器和 CSR，最后由 `sret` 完成特权级切换。系统调用的 EPC 前移是为了跳过已完成的 ecall，而 COW 写入异常必须保留 EPC，以便重新执行原写入指令。
-
-### 功能模块二：第一个用户程序的创建与装载
-
-**负责人**  2411846－鞠昀慧
-
-#### 模块功能描述
-
-**涉及文件**  `kern/process/proc.c`、Makefile、ELF 及内存管理相关头文件。
+**涉及文件** `kern/process/proc.c`、`kern/process/proc.h`、`libs/skew_heap.h`。
 
 **需要实现的函数**
 
 ```c
-static int init_main(void *arg);
-static int user_main(void *arg);
-static int kernel_execve(const char *name, unsigned char *binary, size_t size);
-int do_execve(const char *name, size_t len, unsigned char *binary, size_t size);
-static int load_icode(const unsigned char *binary, size_t size);
-int do_wait(int pid, int *code_store);
+static struct proc_struct *alloc_proc(void);
 ```
 
 **功能说明与 SPEC**
 
-`init_main()` 创建运行 `user_main()` 的内核线程；`kernel_execve()` 选择嵌入内核的 ELF 映像，通过 `do_execve()`、`load_icode()` 创建用户地址空间。对 ELF 头和可装载段执行范围检查，按段权限建立 VMA 和页表，将文件数据复制到物理页，清零 BSS，建立用户栈及保护区。装载完成后设置用户入口、用户 SP 和返回特权级。父进程通过等待回收子进程。
+新建 PCB 必须具有确定的调度状态。原有 kmalloc、memset、状态、PID、页表和进程链表初始化保持不变；新增 rq、run_link、time_slice、lab6_run_pool、lab6_stride、lab6_priority。初始化阶段不能提前入队，真正入队由 wakeup_proc 完成。
 
 #### 最终提示词
 
-````text
+```text
 [PROMPT]
-实现 uCore RISC-V Lab5 第一个用户程序的创建与装载，填写 kern/process/proc.c 中 Lab5 function2 对应区域。继承 Lab4 的 kernel_thread()、进程调度和 Sv39 页表操作，使用教师提供的嵌入 ELF 符号与 TEST 构建方式，不额外引入文件系统。保留函数接口、实验标记和课程测试，重点确保 ELF 检查、用户栈建立、地址空间替换及首次返回用户态的正确性。
+以本组已完成的 Lab5 COW 源码和教师提供的 RISC-V uCore Lab6 框架为基础，完成 kern/process/proc.c 中 lab6 function1-1 YOUR CODE update alloc_proc 标记对应的 PCB 初始化更新。先阅读 proc.h 中 proc_struct 的实际字段及 sched.h 中 run_queue 的定义，再核对 Lab5 的 alloc_proc() 和 Lab6 的 wakeup_proc()、schedule()。本任务只建立新进程的初始调度状态，不负责调度策略、进程唤醒或上下文切换。保留前序实验对内存管理、进程关系、内核栈和 COW 的实现，保留教师注释并将本任务 YOUR CODE 替换为 2411690；不得为方便调度而重写 PCB 分配流程。
 
 [RELY]
-数据结构与宏：struct proc_struct、struct mm_struct、struct vma_struct、struct elfhdr、struct proghdr、struct trapframe、ELF_MAGIC、ELF_PT_LOAD、ELF_PF_R/W/X、VM_READ、VM_WRITE、VM_EXEC、VM_STACK、PTE_U/R/W/X、PGSIZE、USTACKTOP、USTACKSIZE、USER_ACCESS、SSTATUS_SPIE、SSTATUS_SUM、PROC_NAME_LEN、E_INVAL_ELF、E_NO_MEM、E_INVAL。
-已有函数：kernel_thread()、mm_create()、setup_pgdir()、mm_map()、find_vma()、get_page()、pgdir_alloc_page()、page_insert()、page2kva()、activate_pgdir()、mm_count_inc/dec()、exit_mmap()、put_pgdir()、mm_destroy()、proc_user_mem_check()、set_proc_name()、nr_free_pages()、sbi_shutdown()。
-构建及汇编入口：KERNEL_EXECVE、KERNEL_EXECVE2、TEST、TESTSTART、TESTSIZE、forkrets、__trapret、sret。
+- 目标函数：static struct proc_struct *alloc_proc(void)，定义在 kern/process/proc.c；proc_struct 定义在 kern/process/proc.h。
+- 原有接口及常量：kmalloc()、memset()、list_init()、PROC_UNINIT、boot_pgdir_pa、NULL。
+- 调度字段：struct run_queue *rq、list_entry_t run_link、int time_slice、skew_heap_entry_t lab6_run_pool、uint32_t lab6_stride、uint32_t lab6_priority。
+- 数据结构接口：libs/list.h 的 list_init()，libs/skew_heap.h 的 skew_heap_init()；不自行定义第二套链表或堆节点结构。
+- 后续调用：do_fork() 在初始化 PCB 和其他资源完成后调用 wakeup_proc()；sched_class_enqueue() 根据实际调度类执行入队。Challenge 1 的 challenge_burst 与 challenge_estimate 是另行增加的字段，不属于教师要求的六项基础更新。
 
 [GUARANTEE]
-- 实现 static int init_main(void *arg)、static int user_main(void *arg)。
-- 实现 static int kernel_execve(const char *name, unsigned char *binary, size_t size)。
-- 实现 int do_execve(const char *name, size_t len, unsigned char *binary, size_t size)。
-- 实现 static int load_icode(const unsigned char *binary, size_t size) 和 int do_wait(int pid, int *code_store)，等待回收的详细规范见功能四。
+- 保持 alloc_proc() 的签名、返回值语义和原有资源所有权不变。申请失败返回 NULL；申请成功返回独立、未入队的 PCB。
+- 完整初始化六项 Lab6 调度字段，确保同一 PCB 可被 RR 或 Stride 调度类合法接管。
+- 保留前序的清零操作、PROC_UNINIT、pid=-1、boot_pgdir_pa、list_link、hash_link 等初始化；不要删除前序代码或修改前序学号标记。
+- 不增加运行队列数量，不改变当前进程，不触发 schedule()；保留评分脚本及原有测试。
 
 [SPECIFICATION]
-- init_main()：记录创建用户进程前的空闲物理页数，通过 kernel_thread(user_main, NULL, 0) 创建执行流。创建失败报告错误；成功后循环 do_wait(0, NULL) 回收所有子进程（包括收养的孤儿）。核对剩余进程数、子链表和空闲页数，输出回收检查结果并关闭模拟器。
-- user_main()：根据 TEST 构建宏选择对应的嵌入 ELF；未指定测试时使用 hello。通过 KERNEL_EXECVE 或 KERNEL_EXECVE2 获取映像起始地址与长度，不把 ELF 文件字节直接当作用户入口执行。
-- do_execve()：限制进程名长度，校验名称与二进制映像的用户访问范围、溢出及实际页表权限；内核线程传入内核地址时沿用内核地址检查。先复制名称到内核局部缓冲区，再装载新映像，成功后设置名称。失败返回错误并保留原地址空间，不额外创建 PID。
-- load_icode() 的 ELF 校验：先检查文件长度足以容纳 ELF 头，再核对魔数、64 位小端格式、RISC-V 机器类型、程序头大小及程序头表边界。使用减法形式检查长度，避免偏移与大小相加溢出。仅装载 ELF_PT_LOAD，拒绝 filesz 大于 memsz、文件范围越界、用户虚拟地址越界或侵入用户栈区域的段；入口必须落在可执行装载段内。
-- load_icode() 的段映射：创建 mm 和独立页表。将 ELF R/W/X 转换为 VMA 与 PTE 权限，置 U，W 必须配合 R；逐页建立映射。相邻 ELF 段共享边界页时复用已有物理页并合并对应权限，不重复分配。新分配页先清零，按页内偏移复制文件有效字节，将 filesz 到 memsz 的区间清零，保证 BSS 和非页对齐段正确。
-- load_icode() 的用户栈：在 [USTACKTOP-USTACKSIZE, USTACKTOP) 建立 VM_READ|VM_WRITE|VM_STACK 区域，最低一页不映射，其余页分配并清零，设置 PTE_U|PTE_R|PTE_W，用户 sp 初始化为 USTACKTOP。
-- load_icode() 的提交与清理：新映像完整建立后再更新 current->mm 和 pgdir，增加新 mm 引用、激活页表并执行 fence.i；旧 mm 引用减至零才撤销映射及回收页表。失败时按已分配资源执行 exit_mmap()、put_pgdir()、mm_destroy()，不得提前破坏旧映像。清零新 trapframe，设置 epc 为 ELF 入口、sp 为用户栈顶、status 为 SPIE|SUM（SPP 与 SIE 清零）。
-- kernel_execve()：使用临时 trapframe 调用 do_execve()。成功后关闭中断，切离仍在使用的内核 C 栈，再将现场搬运到内核栈顶部；源与目标可能重叠时采用从高地址向低地址复制。按恢复入口约定进入陷阱返回，使 sret 转入 U 态。失败时恢复原陷阱帧指针并返回错误。
-- 验收：hello 正常输出，testbss 验证零初始化，pgdir 展示用户映射，非法访问用例保持保护效果；所有用户进程退出后 init 的内存检查通过。
-````
-
-#### 实现迭代过程
-
-**遇到的问题。** 首个用户程序装载涉及 ELF 数据边界、用户页表与仍在使用的内核栈，需避免初始陷阱帧覆盖活动现场。
-
-**问题解决策略。** 检查段权限、BSS 清零、栈映射和返回现场；采用临时陷阱帧并在切离活动 C 栈后完成搬运。
-
-**最终结果。** hello、testbss 与 pgdir 测试通过。
+- 分配与失败路径：继续使用 kmalloc(sizeof(*proc))，只有 proc 非空才执行原有 memset 和后续初始化。不能在分配失败时解引用 proc，也不能额外申请动态队列节点，调度节点直接嵌入 PCB。
+- rq：明确设置为 NULL，表示 PCB 尚不属于任何运行队列。不要将其设为全局 rq，也不要用当前进程的 rq 初始化子进程。进程状态与队列归属由后续框架共同维护。
+- run_link：调用 list_init(&proc->run_link)，使 prev、next 指向节点自身。memset 后的空指针不等价于一个合法的独立循环链表节点；RR_enqueue 将用 list_empty 检查它是否尚未链接。
+- time_slice：初始化为 0，由 RR/Stride 在首次入队时根据 rq->max_time_slice 分配；不要在 alloc_proc 中直接消耗时间片，也不要把未入队的进程视作正在运行。
+- lab6_run_pool：调用 skew_heap_init(&proc->lab6_run_pool)，按照实际堆节点定义建立无父、无子节点的独立状态。不能将嵌入的结构体本身当作指针赋值，也不能把父进程的堆链接复制给子进程。
+- lab6_stride：初始化为 0，表示尚无累计调度记录。后续 stride_enqueue 对首次调度的新进程按现有堆根调整起点；不得在此提前修改堆或计算一次调度的步长。
+- lab6_priority：初始化为 1，给新进程一个合法的默认正权重，避免 Stride 中 BIG_STRIDE / priority 的除零。优先级的后续设置沿用课程提供的 lab6_set_priority()。
+- 前序一致性：保留 context、tf、mm、进程亲缘关系、need_resched、runs 等字段原有的清零和初始化语义；不复制父进程的队列状态。若后续实现 Challenge 1，仅额外把 challenge_estimate 初始化为 MAX_TIME_SLICE，challenge_burst 保持清零。
+- 验收：核对新 PCB 的六项初值，确认 list_empty(&proc->run_link) 成立、斜堆节点已初始化、rq 为空。结合 fork、priority 及四种调度器的创建和退出过程，检查无重复入队、非法队列访问及内存回收失败；用 make grade 的实际输出作为整体集成验证，不预先声称测试通过。
+```
 
 #### 实现说明
-
-`load_icode()` 将逻辑地址区域与实际物理页映射分别交给 VMA 和页表管理模块。ELF 文件中 `filesz` 表示文件中已有的数据长度，`memsz` 表示段在内存中的大小，两者的差额需要清零。用户栈与内核栈是两套不同的执行空间，不能简单复用 Lab4 的内核线程栈。
-
-最终版本的 `kernel_execve()` 使用临时 trapframe 调用 `do_execve()`；装载成功后先关闭 S 态中断，利用汇编切离活动 C 栈，将陷阱帧搬运至内核栈顶部，再进入恢复路径。由于源和目的区域可能重叠，采用从高地址向低地址搬运，避免覆盖尚未读取的现场。
-
-#### 思考题：用户程序何时被预加载到内存？
-
-构建时用户源文件先编译链接成 ELF，再作为二进制数据链接进内核。启动加载内核镜像时 ELF 字节已随内核进入内存；但此时它们只是内核中的数据，并未形成用户进程的可执行地址空间。直到 `user_main()` 调用 `kernel_execve()`，装载器才依据 ELF 段信息建立用户映射并设置入口。
-
-通用操作系统通常从文件系统读取可执行文件，并可借助按需分页推迟实际页面装入。本实验尚未建立完整文件系统，采用嵌入 ELF 的方式简化了程序装载和课程测试。
-
-### 功能模块三：用户进程复制
-
-**负责人**  2411846－鞠昀慧
-
-#### 模块功能描述
-
-**涉及文件**  `kern/process/proc.c`、`kern/mm/vmm.c`、`kern/mm/pmm.c`。
-
-**需要实现的函数**
 
 ```c
-int do_fork(uint32_t clone_flags, uintptr_t stack, struct trapframe *tf);
-static int copy_mm(uint32_t clone_flags, struct proc_struct *proc);
-static void copy_thread(struct proc_struct *proc, uintptr_t stack, struct trapframe *tf);
-int dup_mmap(struct mm_struct *to, struct mm_struct *from);
-int copy_range(pde_t *to, pde_t *from, uintptr_t start, uintptr_t end, bool share);
+proc->rq = NULL;
+list_init(&proc->run_link);
+proc->time_slice = 0;
+skew_heap_init(&proc->lab6_run_pool);
+proc->lab6_stride = 0;
+proc->lab6_priority = 1;
 ```
 
-**功能说明与 SPEC**
-
-`do_fork()` 创建 PCB、内核栈、地址空间与子进程运行现场。普通 fork 通过 `copy_mm()` 创建独立 mm，`dup_mmap()` 复制 VMA，`copy_range()` 复制有效物理页；`CLONE_VM` 路径共享 mm。`copy_thread()` 复制陷阱帧，设置子进程 a0 为 0、context.ra 为 forkret。父进程返回子 PID，用户子进程首次运行时通过 sret 恢复用户态；新建内核线程则通过 sret 返回 S 态。
-
-#### 最终提示词
-
-````text
-[PROMPT]
-实现 uCore RISC-V Lab5 的用户进程复制，填写 kern/process/proc.c、kern/mm/vmm.c、kern/mm/pmm.c 中 Lab5 function3 对应区域。复用 Lab4 的 PCB、内核栈、页映射、引用计数和上下文切换机制。先实现普通 fork 的完整地址空间复制，COW 作为独立 Challenge 后续扩展。保留教师接口、实验标记及评分脚本。
-
-[RELY]
-数据结构和宏：struct proc_struct、struct mm_struct、struct vma_struct、struct Page、struct trapframe、struct context、CLONE_VM、MAX_PROCESS、PROC_UNINIT、PROC_RUNNABLE、PTE_V、PTE_USER、PGSIZE、PTSIZE、KSTACKSIZE、E_NO_MEM、E_NO_FREE_PROC。
-已有进程管理函数：alloc_proc()、setup_kstack()、put_kstack()、get_pid()、hash_proc()、set_links()、wakeup_proc()、trap_in_kernel()、local_intr_save/restore()、forkret。
-已有虚拟内存函数：mm_create()、mm_destroy()、mm_count_inc()、setup_pgdir()、put_pgdir()、vma_create()、insert_vma_struct()、exit_mmap()、lock_mm()、unlock_mm()。
-已有页操作：get_pte()、pte2page()、alloc_page()、free_page()、page2kva()、page_insert()、page_ref()、memcpy()、PADDR()。
-
-[GUARANTEE]
-- 实现 int do_fork(uint32_t clone_flags, uintptr_t stack, struct trapframe *tf)。
-- 实现 static int copy_mm(uint32_t clone_flags, struct proc_struct *proc)。
-- 实现 static void copy_thread(struct proc_struct *proc, uintptr_t stack, struct trapframe *tf)。
-- 实现 int dup_mmap(struct mm_struct *to, struct mm_struct *from)。
-- 实现 int copy_range(pde_t *to, pde_t *from, uintptr_t start, uintptr_t end, bool share)。
-
-[SPECIFICATION]
-- do_fork()：检查 nr_process 是否达到 MAX_PROCESS，超限返回 -E_NO_FREE_PROC。依次申请 PCB、分配独立内核栈、复制地址空间并准备子进程现场，设置父进程为 current。所有资源初始化成功后才在本地中断保护下分配 PID、登记哈希表和进程链关系并唤醒。失败按逆序释放内核栈和 PCB，地址空间的局部失败由 copy_mm() 清理，不把未完成进程加入可运行集合。
-- copy_mm()：当前进程没有 mm 时保留内核线程地址空间；CLONE_VM 为真时共享原 mm。普通 fork 创建 mm 和独立根页表，在原 mm 锁保护下调用 dup_mmap()。成功后增加 mm 引用并设置 proc->mm 和 proc->pgdir。页表创建失败释放 mm；复制失败撤销已建立的用户映射、释放页表和 VMA/mm。不要把 mm 引用计数与数据物理页引用计数混淆。
-- copy_thread()：将父 trapframe 复制到子内核栈顶部，子 a0 置 0；用户进程恢复传入的用户 sp，当 trap_in_kernel(tf) 为真且 stack 为零时，将恢复后的 sp 设置为子内核栈顶（proc->kstack + KSTACKSIZE）；否则使用传入的 stack。设置 context.ra 为 forkret，context.sp 指向新 trapframe，保证首次调度进入异常返回路径，而父进程从 do_fork() 获得子 PID。
-- dup_mmap()：遍历原 VMA 链表，按原区间和 vm_flags 创建新 VMA，使用 insert_vma_struct() 保持有序，调用 copy_range(..., 0) 复制有效页。遇到失败返回错误，由上层回滚已完成的地址空间复制。
-- copy_range()：检查起止地址页对齐且属于合法用户范围。调用 get_pte(from, start, 0)，不为父进程创建页表；缺少页表时跳过对应未映射范围，只有有效 PTE 才处理。普通复制模式分配新物理页，复制 PGSIZE 字节并以原 PTE_USER 权限建立子映射；share 为真时复用原页。page_insert() 负责引用计数，映射失败时释放尚未映射的新页并返回错误，已建立映射交给上层清理。
-- 验收：父子 fork 返回值分别为子 PID 和 0；普通 fork 的数据互不影响；exit、forktest 等课程用例通过，子进程退出后物理页、页表、内核栈和 PCB 得到回收，init 空闲页数检查通过。
-````
-
-#### 实现迭代过程
-
-**遇到的问题。** forktest 中子进程均完成执行，但早期版本退出后的空闲页数检查失败。
-
-**问题解决策略。** 区分用户页、页表页与 SLOB 分配的 PCB 等对象，核对引用计数和整页回收；修复 SLOB 后复测。
-
-**最终结果。** forktest 通过，后续 COW 多级 fork 测试亦通过。
-
-#### 实现说明
-
-基础版本中 `copy_range()` 使用 `get_pte(from,start,0)` 查找叶项，跳过未映射范围，调用 `alloc_page()` 分配数据页，再执行 `memcpy(page2kva(target),page2kva(source),PGSIZE)`，最后调用 `page_insert()`。Challenge 将这一过程替换为共享映射，并将复制延迟到首次写入。两种版本分别保存，便于回归测试及对照分析。
-
-### 功能模块四：进程退出、等待与控制
-
-**负责人**  2411690－白诗雨
-
-#### 模块功能描述
-
-**涉及文件**  `kern/process/proc.c`、`kern/schedule/sched.c`。
-
-**需要实现的函数**
-
-```c
-int do_exit(int error_code);
-int do_wait(int pid, int *code_store);
-int do_yield(void);
-int do_kill(int pid);
-```
-
-**功能说明与 SPEC**
-
-`do_exit()` 释放地址空间引用，在最后一个 mm 使用者退出时回收用户映射，将进程置为 `PROC_ZOMBIE` 并保存退出码，唤醒等待的父进程，将孤儿进程交给 initproc。`do_wait()` 检查目标进程及用户缓冲区，等待子进程成为僵尸后回收 PCB 和内核栈。`do_yield()` 设置 need_resched；`do_kill()` 设置 PF_EXITING 并唤醒可中断睡眠的目标。idleproc、initproc 不允许作为普通进程退出。
-
-#### 最终提示词
-
-````text
-[PROMPT]
-实现 uCore RISC-V Lab5 的进程退出、等待、让出和终止功能，填写 kern/process/proc.c 中 Lab5 function4 对应区域，并与 function2 的 do_wait() 衔接。沿用已有调度器、进程链表、哈希表和系统调用接口。明确地址空间释放与 PCB/内核栈最终回收的两个阶段，避免释放当前仍在使用的内核栈。
-
-[RELY]
-数据结构和宏：struct proc_struct、struct mm_struct、current、idleproc、initproc、parent、cptr、optr、yptr、PROC_ZOMBIE、PROC_SLEEPING、WT_CHILD、WT_INTERRUPTED、PF_EXITING、E_KILLED、E_BAD_PROC、E_INVAL、boot_pgdir_pa。
-已有或复用的接口：activate_pgdir()、mm_count_dec()、exit_mmap()、put_pgdir()、mm_destroy()、find_proc()、wakeup_proc()、schedule()、unhash_proc()、remove_links()、put_kstack()、kfree()、proc_user_mem_check()、local_intr_save/restore()。
-
-[GUARANTEE]
-- 实现 static void release_current_mm(void) 和 int do_exit(int error_code)。
-- 实现 int do_wait(int pid, int *code_store)、int do_yield(void)、int do_kill(int pid)。
-- 保持系统调用返回值、进程状态、父子链关系及资源所有权一致；COW 版本另行适配内核写用户空间的操作。
-
-[SPECIFICATION]
-- release_current_mm()：若 current->mm 非空，先解除 current 对 mm 的关联并切换到 boot_pgdir_pa，避免 CPU 继续使用将被释放的根页表。减少 mm 引用，最后一个引用消失时调用 exit_mmap()、put_pgdir()、mm_destroy()；共享 mm 仍有引用时不得释放。
-- do_exit()：禁止 idleproc 或 initproc 正常退出。释放地址空间后保存并关闭本地中断，将进程置为 PROC_ZOMBIE，记录 error_code；若父进程处于 WT_CHILD 等待则唤醒。逐个将子进程迁移到 initproc 的子链表，维护 parent/cptr/optr/yptr 双向关系，若收养的子进程已是僵尸则唤醒正在等待的 initproc。调用 schedule() 放弃 CPU，僵尸进程不应重新恢复执行；不能在此释放自己的 PCB 或内核栈。
-- do_wait()：负 PID 返回 -E_BAD_PROC；非空 code_store 必须通过可写用户缓冲区检查，允许内核调用使用合法内核地址。循环检查 PF_EXITING 并处理终止请求。pid 非零时仅允许等待自己的指定子进程；pid 为零时扫描任意已退出子进程。无符合条件的子进程返回 -E_BAD_PROC；存在子进程但均未退出时将 current 置为 PROC_SLEEPING、wait_state 置 WT_CHILD 并调度，恢复后重新检查条件。找到僵尸后先写回退出码，再解除哈希和进程链关系，恢复中断状态后释放其内核栈与 PCB，返回 0。基础版本使用经过校验的直接写入；Challenge 改用 copy_to_user()，失败时保留僵尸供后续回收。
-- do_yield()：只设置 current->need_resched=1 并返回 0，由合适的调度点完成实际切换，不在包装函数内释放任何资源。
-- do_kill()：在本地中断保护下查找 PID；不存在、initproc、僵尸或已标记退出的目标返回 -E_INVAL。合法目标设置 PF_EXITING，若 wait_state 含 WT_INTERRUPTED 则唤醒，使其在后续安全执行点处理终止请求。恢复进入临界区前的中断状态，不直接销毁目标当前使用的栈或页表。
-- 验收：exit 检查退出码与等待回收，yield 检查主动让出，spin 检查终止和调度，badarg 检查非法参数，forktest 检查大量子进程回收。全部用户进程退出后应通过 init 的空闲物理页与进程数量检查。
-````
-
-#### 实现迭代过程
-
-**遇到的问题。** 退出时当前内核栈仍在使用，不能直接释放；等待路径还需检查用户退出码缓冲区。
-
-**问题解决策略。** 采用僵尸状态与父进程等待回收的两阶段流程；检查目标 PID、父子关系和用户指针。
-
-**最终结果。** exit、yield、spin、badarg 课程测试通过。
-
-#### 实现说明
-
-退出与回收分为两个阶段的原因是子进程在 `do_exit()` 中仍然使用自己的内核栈，不能立即销毁该栈。父进程在 `do_wait()` 中找到僵尸子进程，写回退出码后解除哈希表和进程链关系，释放内核栈和 PCB。时钟中断设置 `need_resched`，从用户态陷阱返回前可触发调度；这比 Lab4 仅依赖显式调度点的情况进一步完善。
-
-### 基础实验实现迭代及兼容性修复
-
-在原有 TODO 实现之外，实际编译和测试暴露出以下三处必要修复。没有通过修改测试内容或评分脚本获得分数。
-
-| 问题 | 实际现象与定位 | 解决方法 |
+| 字段 | 初始值 | 含义 |
 | --- | --- | --- |
-| GCC 指针类型检查 | kmalloc.c 中整数地址传入 kva2page 导致编译错误 | `free_pages(kva2page((void *)kva), 1 << order);`，明确转换为指针 |
-| SLOB 空闲页回收 | forktest 子进程执行完成后，init 的 `nr_free_pages() == free_before` 检查失败 | slob_free 限制合并在同一页内；整页完全空闲时归还 PMM |
-| divzero 编译优化 | 用户程序在 -O2 下未产生预期的除法执行路径，退出结果不符合课程测试 | Makefile 的 UCFLAGS 增加 -O0，仅针对用户程序；保留原测试与内核优化设置 |
+| rq | NULL | 尚未加入运行队列 |
+| run_link | 独立链表节点 | RR、FIFO、SJF 的入队节点 |
+| time_slice | 0 | 首次入队时由 RR/Stride 分配时间片 |
+| lab6_run_pool | 初始化后的斜堆节点 | Stride 的优先队列节点 |
+| lab6_stride | 0 | 初始累计调度值 |
+| lab6_priority | 1 | 默认正权重，避免除零 |
 
-C 语言整数除零属于未定义行为，RISC-V 的整数 DIV 指令本身也不会因除零产生硬件算术陷阱。因此 divzero 用例应按照课程程序实际行为解释，不能将其简单描述成硬件除零异常。评分由 116/130、123/130 最终提升至 130/130。
+Challenge 1 另外设置 `challenge_estimate = MAX_TIME_SLICE`，`challenge_burst` 由 memset 清零。PCB 分配与调度入队是两个独立步骤。
 
-### 分支任务：双重 GDB 调试 QEMU
+#### 实现迭代过程
 
-**负责人**  2411690－白诗雨
+**遇到的问题。** 前序 alloc_proc 不包含 Lab6 新增字段，尤其是链表和斜堆节点不能只依赖未初始化的内存。
 
-#### 实验目标及环境
+**问题解决策略。** 明确各字段初值，利用已有链表和斜堆初始化接口，并保持 rq 为空。该问题是实现阶段的接口风险，并非已观察到的运行崩溃。
 
-客户机 GDB 调试 uCore 的 RISC-V 指令与 CSR；宿主机 GDB 调试 QEMU 的 C 源码。两者同时使用能够将 guest 指令的架构语义与模拟器内部实现对应起来。
+**最终结果。** 官方评分通过，后续四种调度器均可正常创建和回收测试进程。
 
-选择 exit 用户程序，观察其第一次字符输出系统调用。实际地址受编译版本与选项影响，不要求与演示视频逐地址一致。
+#### 任务二：更新时钟中断处理
 
-#### 调试操作与关键断点
+**涉及文件** `kern/trap/trap.c`、`kern/driver/clock.c`、`kern/schedule/sched.c`。
 
-```bash
-make clean
-make build-exit
-# 终端一
-make debug QEMU=/home/sui/qemu-4.1.1/riscv64-softmmu/qemu-system-riscv64
-# 终端二
-make gdb
-# 终端三：先确认实际 QEMU PID，本次为 4764
-sudo gdb -p 4764
+**需要实现的函数**
+
+```c
+static void interrupt_handler(struct trapframe *tf);
 ```
 
-客户机 GDB 使用 `add-symbol-file obj/__user_exit.out`、`hbreak user/libs/syscall.c:syscall`、`display /7i $pc` 和 `si` 定位 ecall。宿主机在 `trans_privileged.inc.c:24`（trans_ecall）与 `riscv_cpu_do_interrupt` 设置断点，后续在 trans_sret、helper_sret 和 op_helper.c:101 设置断点。
-
-#### ecall 翻译及异常进入
-
-| 观测位置 | 实际结果 |
-| --- | --- |
-| ecall 地址 | 0x8001e0 |
-| a0 | 30（sys_putc） |
-| a1 | 0x49（字符 I） |
-| 用户 sp | 0x7ffffdc0 |
-| trans_ecall | generate_exception(ctx, RISCV_EXCP_U_ECALL) |
-| riscv_cpu_do_interrupt | exception_index = 8 |
-| __alltraps 入口附近 | 0xffffffffc0200c60 |
-| sepc / scause | 0x8001e0 / 8 |
-| sstatus | 0x40020（SPP=0，SIE=0，SPIE=1） |
-
-QEMU 翻译器识别 ecall 后生成异常相关 TCG 操作并结束当前翻译块，不继续进行正常指令链式连接。执行生成的代码时进入异常处理，模拟 CPU 记录异常原因、保存返回地址并转入 S 态陷阱入口。客户机随后保存现场并调用 syscall。输出字符 I 与参数 0x49 一致。
-
-![QEMU 命中 trans_ecall](./images/gdb_trans_ecall.png)
-
-> 图 1　客户机定位 ecall，宿主机命中 trans_ecall 的异常生成位置。
-
-![QEMU 处理用户态环境调用异常](./images/gdb_ecall_interrupt.png)
-
-> 图 2　宿主机命中 riscv_cpu_do_interrupt，异常编号为 8。
-
-![用户态进入内核态](./images/gdb_enter_kernel.png)
-
-> 图 3　客户机进入 __alltraps，观察 PC、sepc、scause 和 sstatus。
-
-#### sret 翻译及异常返回
-
-客户机执行 `disassemble __trapret`，定位 `0xffffffffc0200d30` 的 sret，对该地址设置硬件断点，并以 `sepc == 0x8001e4` 作为筛选条件。此时用户栈已恢复，sscratch 为内核栈顶 `0xffffffffc0495000`。宿主机先命中 trans_sret（trans_privileged.inc.c:43），再命中 helper_sret（op_helper.c:75），最后在该函数第 101 行 `return retpc` 读取更新后的状态。
-
-![QEMU 命中 trans_sret](./images/gdb_trans_sret.png)
-
-> 图 4　客户机单步执行 sret，宿主机捕获对应指令翻译。
-
-![helper_sret 执行前](./images/gdb_helper_before.png)
-
-> 图 5　QEMU helper_sret 执行前读取 priv、sepc 和 mstatus。
-
-| 观察量 | helper_sret 执行前 | 即将返回时 |
-| --- | --- | --- |
-| env->priv | 1（S 态） | 0（U 态） |
-| env->mstatus | 0x40020 | 0x40002 |
-| SPP | 0 | 0 |
-| SIE | 0 | 1 |
-| SPIE | 1 | 0（本 QEMU 版本实现） |
-| 返回目标 | sepc=0x8001e4 | retpc=0x8001e4 |
-
-![helper_sret 执行后](./images/gdb_helper_after.png)
-
-> 图 6　宿主机实际观测到特权级 1→0。
-
-源码通过 `get_field(mstatus,MSTATUS_SPP)` 取得返回特权级，通过 `riscv_cpu_set_mode(env,prev_priv)` 切换模式，并更新 mstatus，返回 retpc。需要注意，SPIE 清零是本次 QEMU 4.1.1 实际源码和寄存器观测结果，不应将这一行为推广为所有版本的 RISC-V 规范语义。
-
-删除宿主断点并继续执行后，客户机 GDB 显示 PC=0x8001e4、SP=0x7ffffdc0、a0=0；该地址恰为 ecall 后的下一条指令。两侧数据相互印证，完成 U→S→U 的闭环验证。
-
-![返回用户态最终检查](./images/gdb_return_user.png)
-
-> 图 7　客户机实际返回用户态，PC 与宿主 retpc 一致。
-
-#### TCG 原理及与 Lab2 的联系
-
-TCG（Tiny Code Generator）是 QEMU 的动态翻译机制。翻译阶段将 guest 指令转换为中间操作，再生成宿主机可执行代码并组织为翻译块（TB）；运行阶段执行这些代码，必要时调用 helper 处理特权级、异常等复杂语义。trans_sret 属于翻译阶段，helper_sret 属于运行阶段，不能把二者混为一谈。缓存的 TB 可能被重复利用，因此不是每次执行 guest 指令都重新命中翻译函数。
-
-Lab2 的 Sv39 地址翻译关注 guest 虚拟地址到 guest 物理地址的转换，涉及 satp、VPN、PTE、访问权限和 TLB；TCG 则关注 guest 指令到 host 指令的转换。二者在 QEMU 执行访存指令时相互配合，但属于不同层次。COW 的权限异常正是由 guest 页表权限检查触发，随后进入模拟 CPU 的异常处理流程。
-
-#### AI 辅助调试迭代
-
-| 实际问题 | 排查与处理 |
-| --- | --- |
-| 内核高地址断点未命中 | 改用硬件断点，在合适的启动阶段继续 |
-| 用户 ELF 符号已加载但地址尚未映射 | 使用硬件断点等待用户程序实际装载 |
-| trans_ecall 函数名断点未成功 | 根据实际源码位置设置行断点 |
-| 宿主 GDB 正在继续运行时无法立即输入命令 | 中断宿主执行后设置断点，再协调两侧 continue 与 si |
-| sret 断点可能命中其他返回路径 | 依据实际 sepc 添加条件，筛选目标系统调用 |
-
-#### 最终提示词
-
-````text
-[PROMPT]
-按照实验指导书完成 Lab5 双重 GDB 分支任务，以本机 QEMU 4.1.1 与 exit 用户程序实际反汇编为准。分别使用客户机 RISC-V GDB 和宿主机 GDB，跟踪一次用户态 ecall 到 sret 的完整流程。依据实际反汇编地址和调试输出，不修改内核核心算法。每一步明确操作的终端及下一处观测点。
-
-[RELY]
-客户机命令：make build-exit、make debug、make gdb、add-symbol-file、hbreak、display /7i $pc、si、continue、info registers、disassemble。
-宿主机命令：gdb -p、break、list、print、continue、info breakpoints、delete；依据实际 QEMU 进程 PID 附加。
-源码位置：user/libs/syscall.c、kern/trap/trapentry.S、QEMU target/riscv/insn_trans/trans_privileged.inc.c、cpu_helper.c、op_helper.c。
-关键变量：pc、sp、a0～a5、sepc、scause、sstatus、sscratch、env->priv、env->sepc、env->mstatus、cs->exception_index、retpc。
-
-[GUARANTEE]
-- 建立三个终端的协同调试流程，记录客户机指令、宿主机源码断点与实际寄存器值。
-- 分别观察 trans_ecall、riscv_cpu_do_interrupt、trans_sret、helper_sret，区分 TCG 翻译阶段与实际执行阶段。
-- 给出 U→S→U 的证据链、TCG 与 Lab2 地址翻译的关系及真实排错记录。
-
-[SPECIFICATION]
-- 启动：构建 exit 用户程序，启动 QEMU 调试模式，客户机 GDB 加载内核与用户符号；宿主机 GDB 附加实际 QEMU 进程。用户页尚未映射时使用硬件断点等待装载，不依赖提前读取用户虚拟地址。
-- ecall：先定位用户库实际 ecall 地址，记录 a0 调用号、a1 参数和 sp。宿主机对 trans_ecall 设置源码断点，客户机单步触发，观察 generate_exception() 与翻译块结束逻辑；再进入 riscv_cpu_do_interrupt 检查异常编号。客户机停在陷阱入口附近时读取 sepc、scause、sstatus，解释 SPP、SIE、SPIE 的变化及内核栈切换。
-- sret：反汇编 __trapret 并定位实际 sret 指令，必要时按 sepc 设置条件断点，筛选目标系统调用。观察 RESTORE_ALL 恢复后的 sp、sscratch 和 sepc；宿主机分别观察 trans_sret 和 helper_sret，说明生成 helper 调用与执行 helper 的区别。若翻译块已缓存，不能把未命中翻译断点误认为指令没有执行。
-- 特权级验证：记录 helper_sret 执行前的 priv、sepc、mstatus，并在返回位置观察 priv 变为 0、mstatus 更新与 retpc。清除宿主调试断点后继续执行，在客户机读取 pc、sp、a0，核对返回地址为原 ecall 地址加 4，用户栈与返回值符合实际调用。
-- 理论与验收：说明 TCG 将 guest 指令转换为宿主机可执行代码并缓存翻译块，Sv39 则负责 guest 虚拟地址到 guest 物理地址的翻译。保留真实截图和断点排错记录，解释实际地址与视频不同的原因。
-````
-
-### Challenge 1：Copy on Write（写时复制）
-
-**负责人**  2411690－白诗雨
-
-#### 模块功能描述
+实际源码中的 interrupt_handler 为文件内 static 函数。
 
 **功能说明与 SPEC**
 
-普通 fork 即使子进程只读或随后 exec，也要复制已映射的用户页。COW 保留独立页表，将原本可写的私有页改为共享只读映射；只有写入发生时才进行复制。原本只读的页仍保持只读，不得错误提升权限。
-
-| 涉及文件 | 修改内容 |
-| --- | --- |
-| `libs/riscv.h`、`kern/mm/mmu.h` | 使用 RSW 的 bit 8，定义 `PTE_COW=0x100` |
-| `kern/mm/pmm.c` | `copy_range()` 共享物理页、更新父子权限、刷新 TLB |
-| `kern/mm/vmm.h`、`kern/mm/vmm.c` | 声明并实现 `do_pgfault()`、`cow_resolve()`，适配 `copy_to_user()` |
-| `kern/trap/trap.c` | 接入用户态 Store Page Fault |
-| `kern/process/proc.c` | 修改 `proc_user_mem_check()` 及 `do_wait()` 写回退出码的路径 |
-| `user/cowtest.c`、`user/cowprotect.c` | 五项功能测试和一项权限保护测试 |
-
-**需要实现或修改的函数**
-
-```c
-int copy_range(pde_t *to, pde_t *from, uintptr_t start, uintptr_t end, bool share);
-static int cow_resolve(struct mm_struct *mm, uintptr_t addr);
-int do_pgfault(struct mm_struct *mm, uint32_t error_code, uintptr_t addr);
-bool copy_to_user(struct mm_struct *mm, void *dst, const void *src, size_t len);
-static bool proc_user_mem_check(const void *ptr, size_t len, bool write);
-void exception_handler(struct trapframe *tf);
-int do_wait(int pid, int *code_store);
-```
+定时器分支必须持续触发时钟事件，累加 ticks，并将当前进程交给统一调度类处理。其他中断和异常处理行为保持不变。中断处理函数不直接实现具体调度策略，也不在此直接调用 schedule。
 
 #### 最终提示词
 
-````text
+```text
 [PROMPT]
-以已经通过 130/130 的 Lab5 为基础，在独立 lab5_cow 目录完成 Challenge。沿用现有页表与引用计数接口，保留实验标记和课程评分脚本，不改变原测试。先实现共享，再实现用户写入缺页和内核写入适配，最后通过专项测试与实际页表日志验证，不仅依赖课程评分。
+在本组 Lab3/Lab5 已实现的 RISC-V 陷阱处理基础上，完成 kern/trap/trap.c 中 lab6 function1-2 YOUR CODE update interrupt_handler 对应的时钟节拍更新。阅读 trap_dispatch()、trap()、clock_set_next_event()、sched_class_proc_tick() 以及当前调度器的 proc_tick 接口，理解硬件时钟、内核计数、调度标记和实际上下文切换四者的区别。时钟中断应将策略决定权交给统一调度框架，使同一 trap 代码能够支持 RR、Stride 及 Challenge 1 的非抢占策略。仅修改必要的时钟分支，保留 Lab5 系统调用与 COW 缺页处理路径、其他中断处理逻辑和教师实验标记。
 
 [RELY]
-数据结构和宏：struct Page、struct mm_struct、struct vma_struct、struct trapframe、PTE_SOFT、PTE_USER、PTE_V/R/W/X/U/A/D、VM_WRITE、PGSIZE、PGOFF、CAUSE_STORE_PAGE_FAULT、E_INVAL、E_NO_MEM、E_KILLED。
-已有函数：get_pte()、pte2page()、pte_create()、page_insert()、page_remove_pte()、page_ref()、page2pa()、page2kva()、alloc_page()、free_page()、tlb_invalidate()、user_mem_check()、trap_in_kernel()、local_intr_save/restore()、memcpy()。
-衔接接口：dup_mmap()、do_fork()、exception_handler()、proc_user_mem_check()、do_wait()、copy_to_user()；使用 trapframe.tval 获取异常地址。
+- 目标函数：static void interrupt_handler(struct trapframe *tf)，以当前 trap.c 的文件内定义为准；struct trapframe 中的 cause 字段保存 scause 对应的陷阱原因。
+- 中断原因与类型：uintptr_t、IRQ_S_TIMER、current、NULL、ticks；RV64 scause 最高位标识中断，低位表示原因编号。
+- 已有时钟接口：kern/driver/clock.c 的 clock_set_next_event()、clock.h 中的时钟声明；本实验已有时钟初始化及节拍频率，不重新设置时间基准。
+- 调度接口：kern/schedule/sched.h 中 sched_class_proc_tick(struct proc_struct *proc)，sched.c 中的 idleproc 特殊处理、sched_class->proc_tick()，proc_struct 中的 time_slice 和 need_resched。
+- 陷阱返回路径：trap_dispatch()、trap()、trap_in_kernel()、schedule()；异常处理继续使用 exception_handler()，不将系统调用或 COW 缺页当成时钟中断。
 
 [GUARANTEE]
-- 在 libs/riscv.h 与 kern/mm/mmu.h 定义 PTE_COW=0x100，保持 PTE_USER 原定义。
-- 修改 int copy_range(pde_t *to, pde_t *from, uintptr_t start, uintptr_t end, bool share)。
-- 实现 static int cow_resolve(struct mm_struct *mm, uintptr_t addr) 和 int do_pgfault(struct mm_struct *mm, uint32_t error_code, uintptr_t addr)，在 vmm.h 声明公开接口。
-- 修改 void exception_handler(struct trapframe *tf)、bool copy_to_user(struct mm_struct *mm, void *dst, const void *src, size_t len)、static bool proc_user_mem_check(const void *ptr, size_t len, bool write) 及 int do_wait(int pid, int *code_store) 的退出码写回路径。
-- 新增 user/cowtest.c、user/cowprotect.c；保留原基础测试与普通 fork 的用户可见语义。
+- 保持 interrupt_handler() 的实际 static 声明和参数类型；保留原有 IRQ 解析及非时钟中断处理语义。
+- 每次合法 IRQ_S_TIMER 处理时设置下一次时钟事件、累加一次 ticks；仅在 current 非空时转发一次调度节拍。
+- 不在中断处理函数中直接实现 RR 或 Stride，不直接修改普通进程的 time_slice、stride 或优先级，不直接调用 schedule()。
+- 保留用户态陷阱返回前的 need_resched 检查、Lab5 异常处理及 COW 权限保护；保留实验标记并填入学号 2411690。
 
 [SPECIFICATION]
-- 标志位：使用 Sv39 RSW 的 bit 8，区分原本可写但暂时清除 W 的 COW 页与真正只读页。pte_create() 必须保留软件权限位；物理页号提取不得将 COW 位当成地址。
-- copy_range()：遍历有效父页表项，保留 PTE_USER|PTE_COW 权限。普通 fork 的原可写页将 W 清零、COW 置一；已经是 COW 的页继续继承标记；原只读页不新增 COW。先用 page_insert() 将同一物理页映射给子进程，成功后修改父进程原可写映射并刷新父页对应 TLB。page_insert() 自动增加引用，禁止重复加引用。建立映射失败时返回错误，由上层清理子地址空间；父进程已转换的合法 COW 页仍可通过后续缺页恢复。
-- cow_resolve()：拒绝空 mm 或页表；检查异常地址所在 VMA 允许写入，按页对齐地址查找有效 PTE，要求 V/U/R/COW 均置位且 W 清零。检查物理页引用数为正。保存本地中断状态并保护页表更新及引用计数修改；本实验针对单核，不能把关中断当成多核互斥。
-- 引用数为 1 时使用 page_insert() 更新同一物理页权限，置 W、清 COW，保持引用计数不变。引用数大于 1 时分配新页，复制完整 PGSIZE 字节，调用 page_insert() 替换当前映射，由既有接口减少旧页引用并增加新页引用。分配失败返回 -E_NO_MEM，映射失败释放尚未建立映射的新页；不得在失败时写入共享页或放宽原权限。所有返回路径恢复保存的中断状态。
-- do_pgfault() 与 exception_handler()：只将来自用户态的 CAUSE_STORE_PAGE_FAULT 交给 COW 处理；其他异常沿用原策略。处理成功不增加 epc，以便 sret 后重新执行失败的 store 指令；处理失败保持非法访问处置。真正只读页不能通过 COW 获得写权限。
-- proc_user_mem_check()：检查地址范围、长度溢出、VMA 权限及逐页有效用户映射。读操作要求 R；写操作允许普通 W 页或具有 R/COW 标记的暂时只读页。该函数只做检查，不代替真正的写时复制。
-- copy_to_user()：零长度直接成功；检查长度溢出及整个目标范围的 VMA 权限。mm 为空时按内核地址路径复制；用户地址路径先逐页检查 V/U，对 COW 页调用 cow_resolve()，随后重新查找 PTE 并确认 V/U/W。全部目标页准备成功后才通过 page2kva() 和页内偏移分段复制，正确处理跨页范围。禁止绕过 COW 直接通过内核映射修改共享数据。失败返回 false，恢复中断状态。
-- do_wait()：使用 copy_to_user() 写回退出码，失败返回 -E_INVAL，不提前回收僵尸进程。其他进程控制代码保持不变。
-- 观测日志：共享成功后打印父子实际 PA、引用计数与低十位 flags；复制成功后打印新旧 PA、旧引用数变化与新引用数；同页恢复成功后打印原 PA 与 flags；内核主动解除 COW 后记录 KWRITE。日志只用于观测，不改变核心分支或引用计数。
-- 验收：cowtest 验证子写父不变、父写子不变、单引用恢复、多级 fork、waitpid 写回；cowprotect 验证真正只读页写入产生 Store Page Fault，非法进程以 -E_KILLED 退出且父进程数据不变。检查两组测试的内存回收结果，提取 SHARE/COPY/REUSE/KWRITE 实测记录，最后重新 make grade 并确认 130/130。以状态机描述共享、复制、复用和释放；结合 Dirty COW 讨论权限与并发一致性，明确单核测试的实际验证范围。
-````
+- 原因识别：从 tf->cause 屏蔽最高中断标志位，使用 uintptr_t 宽度计算掩码，保留原有 IRQ_S_TIMER 判断。不使用固定的 32 位掩码导致 RV64 原因解析错误，也不把所有 trap 都当作时钟事件。
+- 定时器重装：进入 IRQ_S_TIMER 分支后先执行 clock_set_next_event()，保证当前事件处理结束后仍有后续周期性时钟中断。不得只累加 ticks 而忘记重新设置时钟；不另行修改 clock.c 的频率。
+- 全局时间：每次有效时钟事件执行 ticks++，不因当前进程为空、idle 或处于何种调度类而跳过计数。保持 sys_gettime() 与实验测试使用同一时钟来源。
+- 节拍转发：当 current != NULL 时调用 sched_class_proc_tick(current)，不直接取用某个调度类的私有函数。框架负责区分 idleproc 和普通进程；RR/Stride 消耗时间片，FIFO/SJF 则记录 burst。若 current 为空，跳过 PCB 访问但仍保持时钟正常运行。
+- 抢占位置：proc_tick 只设置必要的 need_resched 请求；实际 schedule() 保留在原有安全调度点，尤其是从用户态进入 trap 后返回用户态前。不得在当前中断处理函数中无条件切换进程，也不应把内核执行路径改造成任意点可抢占。
+- 其他路径：保留原有非时钟中断的现场输出和异常处置；不修改 tf->epc，不改变 ecall 的 EPC 前移规则，也不改变 COW 缺页处理成功后重试原指令的逻辑。
+- 验收：检查连续时钟事件能推进 ticks，空 current 不产生解引用，idleproc 可触发调度，RR/Stride 时间片耗尽时通过框架请求切换。运行 priority.c 与 schedbench.c，观察进程能够交替执行并退出，结合 make grade 与 init check memory pass 的实际结果确认集成行为。
+```
 
 #### 实现说明
 
-**（1）共享映射与权限降级**
-
-`pte_create()` 直接将 PPN、V 与传入的权限合并，因此能保留 bit 8。`PTE_USER` 不包含 COW，复制权限时必须显式加入该位。
-
 ```c
-uint32_t perm = *pte & (PTE_USER | PTE_COW);
-if (!share && (perm & PTE_W)) {
-    perm = (perm & ~PTE_W) | PTE_COW;
-}
-int ret = page_insert(to, source, start, perm);
-if (ret != 0) return ret;
-if (!share && (*pte & PTE_W)) {
-    *pte = (*pte & ~PTE_W) | PTE_COW;
-    tlb_invalidate(from, start);
+if (irq == IRQ_S_TIMER) {
+    clock_set_next_event();
+    ticks++;
+    if (current != NULL)
+        sched_class_proc_tick(current);
 }
 ```
 
-父子页表分别存在，但叶项指向同一物理页。`page_insert` 已维护引用计数，不能额外再增加一次。父进程也必须失去写权限，否则可直接修改共享内容；失效旧 TLB 翻译保证写权限降级能够被后续访问观察到。
+`clock.c` 的 timebase 为 100000，课程环境按 100 Hz 节拍运行。`sys_gettime()` 返回 `(int)ticks * 10`，测试时间以约 10 ms 为粒度。RR/Stride 在时钟节拍递减时间片；idleproc 由框架单独设置 need_resched。FIFO/SJF 的节拍接口只记录 burst，不执行时间片抢占。
 
-**（2）缺页处理与单引用优化**
+#### 实现迭代过程
 
-用户执行写指令时，如果叶 PTE 无 W，产生 cause=15 的 Store Page Fault。`exception_handler()` 将 `tf->tval` 交给 `do_pgfault()`；后者仅接受该异常类型。`cow_resolve()` 先检查 VMA 写权限、有效用户可读叶项及 COW 标记，并拒绝已有 W 的异常映射。随后在本地中断保护下读取引用计数。
+**遇到的问题。** 如果继续使用 Lab5 直接设置 need_resched 的做法，调度类无法根据自己的规则维护时间片，非抢占式策略也难以接入。
 
-- ref=1：`page_insert(mm->pgdir, old_page, la, perm)` 更新同页权限，引用计数不变。
-- ref>1：分配新物理页，复制 PGSIZE 字节，再用 `page_insert` 替换当前映射；旧页引用减一，新页引用为一。
+**问题解决策略。** 将时钟事件与具体调度规则解耦，使用 sched_class_proc_tick() 转发，并在 current 非空时才访问 PCB。
 
-两种成功路径均置 W、清 COW，并刷新地址对应的 TLB。与 ecall 不同，缺页处理不增加 epc，返回后重新执行原写指令。
+**最终结果。** priority 和 schedbench 均正常运行，说明时钟、用户态返回与进程切换路径能够协同工作。
 
-**（3）内核写用户空间**
+#### 任务三：调度器框架理解题
 
-`proc_user_mem_check` 对写入允许合法 W 页或带 R/COW 的用户页，但不直接赋予写权限。`copy_to_user` 对长度溢出、VMA、叶 PTE 进行检查，逐页处理 COW 并复查 W。随后通过 `page2kva(page)+PGOFF(addr)` 写入实际物理页的内核映射，跨页时分段复制。`do_wait()` 在回收子进程之前调用这一接口；失败时返回错误而不继续回收该子进程。
+**（1）调度类结构体及调用时机**
 
-通过内核映射写入本身会绕过用户 PTE 的硬件写权限，因此前面的权限校验和 COW 解除绝不能省略。实验使用单核本地中断保护，并不等价于多核页表锁。
+| 接口 | 作用及调用时机 |
+| --- | --- |
+| name | 调度类名称，sched_init 打印 |
+| init | 内核启动时初始化运行队列 |
+| enqueue | 唤醒非当前进程，或调度时重新加入仍可运行的当前进程 |
+| dequeue | pick_next 后从等待队列删除选中的进程 |
+| pick_next | schedule 中选择下一进程，空队列返回 NULL |
+| proc_tick | 时钟中断时更新当前进程调度状态 |
 
-#### 普通 fork 与 COW fork 的对比
+函数指针实现策略与机制解耦。框架只依赖统一接口，不必了解 RR 或 Stride 的内部数据结构。
 
-| 对比项目 | 普通 fork（基础版本） | COW fork（扩展版本） |
+**（2）运行队列结构体分析**
+
+实际 Lab5 源码没有独立的 `struct run_queue`，由全局 proc_list 保存进程并扫描可运行项。Lab6 新增了如下运行队列：
+
+```c
+struct run_queue {
+    list_entry_t run_list;
+    unsigned int proc_num;
+    int max_time_slice;
+    skew_heap_entry_t *lab6_run_pool;
+};
+```
+
+| 字段 | 作用 |
+| --- | --- |
+| run_list | 链表哨兵，支持 RR、FIFO、SJF |
+| proc_num | 当前等待队列中进程数，不含正在运行的进程 |
+| max_time_slice | RR/Stride 时间片上限 |
+| lab6_run_pool | 斜堆根，空队列时为 NULL |
+
+两种数据结构是为了支持不同调度策略，不要求同一个进程同时加入链表和斜堆。独立运行队列避免调度时扫描睡眠、僵尸等不具备运行资格的进程。
+
+**（3）框架函数实现变化**
+
+| 函数 | Lab5 | Lab6 |
 | --- | --- | --- |
-| 进程地址空间 | 独立 VMA 与页表 | 独立 VMA 与页表 |
-| 已映射用户数据页 | 创建时分配并复制 | 创建时共享原物理页 |
-| 原可写页的权限 | 保持可写 | 父子映射均清除 W、设置 COW |
-| 原只读页 | 复制并保持只读 | 共享并保持只读，不设置 COW |
-| 数据页引用计数 | 父子数据页各自维护 | 建立共享映射时增加引用 |
-| 首次写入原可写页 | 直接执行 | 触发 Store Page Fault |
-| 多引用 COW 页写入 | 不涉及 COW | 分配新页并复制，隔离写入 |
-| 单引用 COW 页写入 | 不涉及 COW | 恢复 W、清除 COW，无须复制 |
-| fork 后立即 exec | 已复制的数据页可能很快被释放 | 未写入的共享页无须提前复制 |
-| 主要实现代价 | fork 阶段集中分配、复制 | 额外的权限维护、缺页处理及 TLB 失效 |
+| sched_init() | 无独立调度类初始化流程 | 绑定调度类、初始化全局运行队列 |
+| wakeup_proc() | 改变进程状态、清除等待标记 | 另外通过 enqueue 将非当前进程加入队列 |
+| schedule() | 扫描全局 proc_list 选择可运行进程 | 调用 enqueue、pick_next、dequeue，必要时切换进程 |
 
-两种方案保持相同的用户可见 fork 语义。COW 将数据页复制成本从进程创建阶段延迟到真正需要隔离写入的时刻；页表、VMA、PCB 和内核栈等结构仍需建立，不能将 COW 理解为完全不分配内存。
+`wakeup_proc()` 在本地中断保护下拒绝僵尸进程，避免重复唤醒造成重复入队。`schedule()` 保存并关闭本地中断、清除当前 need_resched，将仍可运行的非 idle 进程入队，选中下一进程并出队；无进程则选 idleproc，增加 next->runs，只有 next 与 current 不同时才调用 proc_run。最后恢复原中断状态。局部关中断在此单核环境下保护调度操作，但不能替代多核队列锁。
 
-#### 有限状态机设计
+**（4）调度类初始化流程**
 
-状态以当前映射及关联物理页的引用计数描述。
+`kern_init()` 在 `vmm_init()` 后、`proc_init()` 前调用 `sched_init()`。后者初始化 timer_list，令全局 rq 指向 __rq，将 max_time_slice 设为 MAX_TIME_SLICE，并通过 sched_class->init(rq) 初始化队列。选择 RR 时绑定 `&default_sched_class`；当前最终版本默认绑定 `&stride_sched_class`，通过编译宏切换其他策略。
 
-| 状态 | W | COW | ref | 含义 |
-| --- | --- | --- | --- | --- |
-| S0 | 1 | 0 | 1 | 独占可写 |
-| S1 | 0 | 1 | ≥2 | COW 共享 |
-| S2 | 0 | 1 | 1 | 单引用 COW |
-| S3 | 0 | 0 | ≥1 | 原本只读 |
-| S4 | — | — | 0 | 物理页释放 |
+**（5）进程调度流程图及 need_resched 的作用**
 
 ```mermaid
 flowchart TD
-    S0["S0 独占可写 W=1 COW=0 ref=1"]
-    S1["S1 共享 COW W=0 COW=1 ref≥2"]
-    S2["S2 单引用 COW W=0 COW=1 ref=1"]
-    S3["S3 原本只读 W=0 COW=0"]
-    S4["S4 释放 ref=0"]
-    S0 -->|fork| S1
-    S0 -->|正常写入| S0
-    S1 -->|再次 fork 或剩余引用仍大于1| S1
-    S1 -->|写入者复制成功| S0
-    S1 -->|剩余引用降至1| S2
-    S2 -->|写入恢复权限| S0
-    S2 -->|再次 fork| S1
-    S3 -->|fork 或拒绝非法写入| S3
-    S0 -->|最后映射撤销| S4
-    S2 -->|最后映射撤销| S4
-    S3 -->|最后映射撤销| S4
+    A[时钟中断] --> B[interrupt_handler: 设置下次事件并 ticks++]
+    B --> C[sched_class_proc_tick]
+    C --> D[当前调度类 proc_tick 或 idle 标记]
+    D --> E{从用户态陷入且 need_resched?}
+    E -- 否 --> F[继续返回或执行]
+    E -- 是 --> G[schedule: 关本地中断并清除标记]
+    H[主动 yield / wait / exit / idle] --> G
+    G --> I{当前进程仍可运行?}
+    I -- 是 --> J[enqueue: idle 除外]
+    I -- 否 --> K[pick_next]
+    J --> K
+    K --> L{队列是否有进程?}
+    L -- 是 --> M[dequeue 选中进程]
+    L -- 否 --> N[选择 idleproc]
+    M --> O[更新 runs; 必要时 proc_run]
+    N --> O
+    O --> P[切换上下文并恢复中断状态]
 ```
 
-复制成功时写入者进入 S0，旧物理页的其余映射仍处于 S1 或进入 S2。S3 的非法写入不会产生可写映射，故图中为拒绝操作；进程终止后再由解除映射路径决定物理页是否释放。分配失败不发生成功转换。引用计数以区间分类，因此状态集合有限。
+need_resched 只表示需要重新调度，不等价于立即保存或恢复寄存器。trap() 在处理完用户态陷阱后先检查 PF_EXITING，再检查 need_resched；主动 wait/exit 等也可以进入 schedule。正在运行的进程如果仍为 RUNNABLE，则先重新入队，否则不能重新入队。
 
-#### 实现迭代过程与 AI 排错记录
+**（6）算法切换机制**
 
-| 迭代 | 实际问题 | 定位及解决 | 结果 |
-| --- | --- | --- | --- |
-| 初次 COW 实现 | 基础评分已满分，但专项测试尚未验证 | 新增 cowtest 五项断言 | 前四项通过 |
-| 内核写入失败 | Test 5 在写入退出码 123 时 panic；cause=0xf、SPP=1、tval=0x802004 | 用 grep 核对 do_wait 和 copy_to_user；addr2line 将 EPC 定位到 libs/string.c:335，返回地址定位到 vmm.c:337 | 确认 copy_to_user 仍为旧版直接 memcpy |
-| 修复写入路径 | 内核直接写入只读 COW 映射 | 完整替换 copy_to_user，逐页解除共享后从内核映射写入 | 五项全部通过，内存检查通过 |
-| 增加观测 | SHARE 有 1536 条，其他三类日志为 0 | grep 检查源码、strings bin/kernel 检查编译产物，确认 vmm.c 未包含日志；用带备份及匹配检查的脚本补齐 | 四类日志全部出现 |
-| 权限保护 | 需要区分真正只读页和 COW 页 | 增加 cowprotect，子进程尝试写只读数据 | 子进程退出码 -9，父进程数据保持不变 |
-| 最终回归 | 新增机制及日志可能影响原功能 | make grade | 130/130 |
+实现新调度算法时只需要按 sched_class 定义提供五个操作、定义并声明调度类，再在 sched_init() 中选择该类。运行队列可根据策略使用不同内部结构。通用层的唤醒、trap、schedule 与 proc_run 不必了解算法细节。本实验使用三个编译宏切换 RR/FIFO/SJF，默认 Stride；切换后须清理并重新编译目标文件。
 
-本次协作中，基础评分并未覆盖所有内核写入 COW 页的情况。专项用例发现遗漏，反汇编地址定位和源码检查确定故障路径，修复后再通过同一用例验证，形成可复现的排错闭环。日志缺失也通过源码和二进制字符串进行分层定位，而不是直接改动已正确工作的算法。
+### 功能模块二：Round Robin 调度算法
 
-#### Dirty COW 原理及安全性分析
+**负责人**  2411846－鞠昀慧
 
-Dirty COW（CVE-2016-5195）是 Linux 私有内存映射写时复制路径中的竞争条件漏洞。核心问题是并发条件下权限判断与后续实际访问所依据的页面状态可能不一致，使本不应获得写入权限的访问突破保护。它提示我们必须维护权限检查、物理页引用与实际写入之间的一致性。
+#### 模块功能描述
 
-本实验采用独立 COW 位区分临时只读与真正只读；`cow_resolve` 同时校验 VMA 和 PTE；`copy_to_user` 先解除共享再写入；引用计数保护页面生命周期，本地中断保护单核关键路径，TLB 失效同步权限变化。`cowprotect` 对只读页面进行负向测试，证实该场景中的非法写入被拒绝。
+**涉及文件** `kern/schedule/default_sched.c`、`default_sched.h`、`sched.h`、`proc.h`、`libs/list.h`。
 
-**错误机制与修复措施对照**
+**需要实现的函数**
 
-| 潜在错误设计 | 可能后果 | 本实验的处理措施 |
+```c
+static void RR_init(struct run_queue *rq);
+static void RR_enqueue(struct run_queue *rq, struct proc_struct *proc);
+static void RR_dequeue(struct run_queue *rq, struct proc_struct *proc);
+static struct proc_struct *RR_pick_next(struct run_queue *rq);
+static void RR_proc_tick(struct run_queue *rq, struct proc_struct *proc);
+```
+
+**功能说明与 SPEC**
+
+使用循环双向链表维护就绪队列，队尾插入、队首选择；对无效时间片进行重置，时间片耗尽时请求重新调度。保持 rq、run_link、proc_num 一致，空队列返回 NULL，禁止重复入队。idleproc 由通用框架处理。
+
+#### 最终提示词
+
+```text
+[PROMPT]
+按照 uCore RISC-V Lab6 实验指导书，在 kern/schedule/default_sched.c 的 lab6 function2 YOUR CODE 标记区域实现完整的 Round Robin（RR）调度类。先阅读 sched.h、proc.h、libs/list.h、sched.c 与教师测试，明确当前运行进程不在就绪队列中、pick_next 仅选择而 dequeue 负责删除、空闲进程由通用框架管理等约定。使用已有循环双向链表完成队尾入队、队首选择及时间片轮转；不要恢复 Lab5 遍历全局 proc_list 的调度策略。保持现有 COW、系统调用、通用调度流程和评分脚本不变，使用课程原有 C 接口，不额外实现另一套队列或动态节点。
+
+[RELY]
+- struct sched_class：name、init、enqueue、dequeue、pick_next、proc_tick 五个操作接口及调度类名称。
+- struct run_queue：run_list、proc_num、max_time_slice、lab6_run_pool；MAX_TIME_SLICE 为教师框架的默认上限。
+- struct proc_struct：rq、run_link、time_slice、need_resched、state、runs；PROC_RUNNABLE 和 idleproc 由通用调度器管理。
+- libs/list.h：list_init()、list_empty()、list_add_before()、list_del_init()、list_next()；le2proc(le, run_link) 从嵌入的链表节点恢复 PCB；assert() 用于检查队列不变量。
+- 框架：sched_init() 初始化全局队列；wakeup_proc() 唤醒并入队；schedule() 在本地关中断保护下依次处理当前进程、pick_next、dequeue 和 proc_run；sched_class_proc_tick() 负责转发普通进程的 tick 并特殊处理 idleproc。
+- 验证依据：教师 RR Scheduler 单元测试、priority.c、make grade；保留原测试和输出检查，不为通过测试修改测试逻辑。
+
+[GUARANTEE]
+- 实现 static void RR_init(struct run_queue *rq)、static void RR_enqueue(struct run_queue *rq, struct proc_struct *proc)、static void RR_dequeue(struct run_queue *rq, struct proc_struct *proc)、static struct proc_struct *RR_pick_next(struct run_queue *rq)、static void RR_proc_tick(struct run_queue *rq, struct proc_struct *proc)。
+- 定义 struct sched_class default_sched_class，名称为 RR_scheduler，使用指定成员初始化器将五个函数绑定至正确接口，保持可被 sched.c 引用。
+- 确保队列中的每个 PCB 仅出现一次，rq 指向所属队列，proc_num 等于实际链表节点数量（不包括哨兵），脱队后的 run_link 恢复独立状态。
+- 空队列选择返回 NULL，时间片耗尽请求调度但不直接切换进程，禁止时间片不断递减至负数。保留 lab6 function2 及学号 2411690 标记。
+
+[SPECIFICATION]
+- RR_init()：使用 list_init(&rq->run_list) 建立空的循环双向链表，设置 proc_num=0、lab6_run_pool=NULL。若 max_time_slice 已为有效正数，保留框架传入值；若为零或负数，恢复 MAX_TIME_SLICE，使独立构造的 run_queue 也能通过初始化后使用。不得在初始化阶段插入虚拟进程或将哨兵计入 proc_num。
+- RR_enqueue()：首先断言 proc->rq==NULL 且 list_empty(&proc->run_link)，拒绝重复入队或跨队列错误；使用 list_add_before(&rq->run_list,&proc->run_link) 将进程插入队尾，而不是在头结点后插入导致后进先出。只有 time_slice<=0 或 time_slice>rq->max_time_slice 时才将其恢复为最大时间片；对主动 yield 后仍在合法范围内的时间片保持原值。最后将 proc->rq 设为 rq 并将 proc_num 增加一次。不得重置 runs、need_resched、lab6_priority 或 stride 字段。
+- RR_dequeue()：断言 proc->rq==rq、run_link 已连接且 proc_num>0。通过 list_del_init() 同时删除节点和恢复独立链表状态，再将 proc->rq 清空、proc_num 减一。必须支持删除唯一节点或队列中间节点；删除最后一个进程后链表重新为空且计数为零，不释放 PCB 本身，也不重新分配其时间片。
+- RR_pick_next()：先用 list_empty(&rq->run_list) 判断空队列，为空返回 NULL；非空时用 list_next() 取得队首节点，再用 le2proc(...,run_link) 返回 PCB。不得将链表哨兵转换为 PCB，不在此删除节点、更新 proc_num 或调用 proc_run；框架会紧接着调用 dequeue，因此重复删除将破坏队列。
+- RR_proc_tick()：仅当 time_slice>0 时减一；当 time_slice<=0 时置 need_resched=1。已耗尽的时间片不再继续减少，已有 need_resched 请求不能被清除。不能在 tick 中重置时间片或立即调用 schedule，时间片补充与实际切换分别由入队和通用框架负责。idleproc 的 tick 由 sched_class_proc_tick 特殊处理，不在 RR 就绪队列中另行插入 idleproc。
+- 并发约定：当前实验为单核，队列修改沿用框架的本地中断保护；不要在各接口中无条件开启中断，也不要把当前实现描述为多核安全。普通运行进程离开就绪队列，但仍可由 tick 接口更新时间片，不以 proc->rq==rq 作为 tick 的前提。
+- 边界验证：初始化后 pick_next 返回 NULL；依次加入 A、B、C 后首次选择 A；删除 A 后选择 B，再将 A 入队应位于 C 之后；删除最后节点后计数为零。检查 time_slice=0、负数、超上限和有效剩余值的入队行为；对时间片为 1 的进程调用一次 tick，应得到 0 和 need_resched=1，再次 tick 不应变为 -1。
+- 集成验收：在 sched_init 中通过 LAB6_USE_RR 选择 default_sched_class，确认启动输出 RR_scheduler；运行 priority.c 观察不同优先级进程的 acc 大致接近，检查全部用户进程退出和内存回收；再通过 make grade 核对 RR Scheduler 项。记录实际输出与任何偏差，不编造调度结果。
+```
+
+#### 实现说明
+
+| 接口 | 核心操作 | 边界处理 |
 | --- | --- | --- |
-| 父进程仍保留 W | 直接改写共享页，破坏数据隔离 | 父子映射同步降级写权限，失效旧 TLB |
-| 所有只读页均被当成 COW | 真正只读页被错误提升写权限 | 使用独立 PTE_COW 位，区分两种页面 |
-| 缺页恢复不检查 VMA | 违反逻辑地址空间权限 | 同时校验 VMA 和 PTE |
-| 引用计数不正确 | 泄漏或提前释放共享页 | 复用 page_insert 等页管理接口 |
-| 内核直接写 COW 用户页 | 内核缺页异常，或通过物理页映射破坏隔离 | copy_to_user 先解除 COW，再检查权限并写入 |
-| PTE 更新后未失效 TLB | 继续使用过期的映射或权限 | 使用 tlb_invalidate 维护一致性 |
-| 并发修改导致检查与使用不一致 | 页面状态或权限发生竞争 | 单核关键路径采用本地中断保护；多核需额外同步 |
+| RR_init | 初始化链表与队列计数 | 无效时间片上限恢复为 5 |
+| RR_enqueue | list_add_before 插入队尾 | 断言拒绝重复入队；修复无效剩余时间片 |
+| RR_dequeue | list_del_init 删除并恢复独立节点 | 核对所属队列和 proc_num |
+| RR_pick_next | le2proc(list_next(...), run_link) | 空链表直接返回 NULL |
+| RR_proc_tick | 递减 time_slice，耗尽时请求调度 | 不让时间片继续递减为负数 |
 
-其中，内核写入错误已通过真实的 Test 5 失败和修复后复测形成对照：原路径直接 memcpy 至用户地址，产生 S 态 Store Page Fault 并触发 panic；改用逐页解除 COW 的 copy_to_user 后，退出码 123 正确写回且内存回收检查通过。Test 6 则验证了原只读页面的保护边界。以上是本实验的实际错误案例与负向测试，其余各项为设计风险分析，并非分别运行过的故障注入实验。
+```c
+list_add_before(&rq->run_list, &proc->run_link);
+if (proc->time_slice <= 0 || proc->time_slice > rq->max_time_slice)
+    proc->time_slice = rq->max_time_slice;
+proc->rq = rq;
+rq->proc_num++;
+```
 
-本实验验证的是单核 uCore 的 COW 权限及资源一致性。Linux Dirty COW 的文件映射和并发竞争机制不属于此次复现实验；扩展至多核时还需要页表锁、引用计数同步、权限重检和跨 hart TLB shootdown。
+由于 run_list 为循环双向链表的哨兵，在哨兵前插入即在队尾插入。list_next 返回队首，list_del_init 删除后把节点恢复为独立状态。若进程主动 yield 时仍有剩余时间片，再次入队保留该时间片；耗尽才重新分配。
 
-参考：CVE 官方记录 https://www.cve.org/CVERecord?id=CVE-2016-5195 （供核对）。
+#### Lab5 与 Lab6 的同名函数比较
+
+选择 `schedule()` 进行对比。Lab5 在全局 proc_list 中从当前位置之后寻找可运行进程，而 Lab6 先根据状态决定当前进程是否重新入队，再通过调度类的 pick_next、dequeue 获取下一进程。这一改动将队列管理和策略选择交给调度类。如果继续保留原扫描方法，Stride 即使正确计算了 stride 也无法影响实际选择，同时独立运行队列可能与进程状态脱节。
+
+#### 实现迭代过程
+
+**遇到的问题。** 独立评分测试可能以零初始化的 run_queue 调用 RR_init，若只依赖 sched_init 设置最大时间片，单元测试中的时间片将无法正常分配。重复入队也会破坏链表和计数。
+
+**问题解决策略。** 在 RR_init 中为无效 max_time_slice 提供默认值，入队和出队使用断言及节点重置保证队列不变量。pick_next 不重复删除进程。
+
+**最终结果。** 教师 RR Scheduler 测试通过；priority 实际运行结果为 `1 1 1 1 1`，详细数据见第五章。
+
+#### RR 优缺点与拓展思考
+
+RR 在固定可运行集合中提供较均等的 CPU 机会，队尾入队、队首选择和删除操作均为 O(1)，适合交互式任务。缺点是不区分优先级，短任务可能需要多次排队；时间片过小会增加上下文切换开销，过大则趋近 FIFO，响应变慢。本实验最大时间片为 5 tick，约 50 ms。
+
+若让 AI 生成支持优先级的 RR，提示词应增加多级就绪队列、同级轮转、优先级动态更新以及老化或配额机制，避免低优先级进程长期饥饿。当前为单核实现；若扩展到多核，需进一步规定每 CPU 队列、队列锁、原子状态更新、跨核唤醒、任务迁移、负载均衡和 CPU 亲和性，不能简单增加 CPU 数量。
+
+### 功能模块三：Stride Scheduling 调度算法
+
+**负责人**  2411690－白诗雨
+
+#### 模块功能描述
+
+**涉及文件** `kern/schedule/default_sched_stride.c`、`sched.h`、`proc.h`、`libs/skew_heap.h`。
+
+**需要实现的函数**
+
+```c
+static int proc_stride_comp_f(void *a, void *b);
+static void stride_init(struct run_queue *rq);
+static void stride_enqueue(struct run_queue *rq, struct proc_struct *proc);
+static void stride_dequeue(struct run_queue *rq, struct proc_struct *proc);
+static struct proc_struct *stride_pick_next(struct run_queue *rq);
+static void stride_proc_tick(struct run_queue *rq, struct proc_struct *proc);
+```
+
+**功能说明与 SPEC**
+
+使用斜堆保存可运行进程，选取累计 stride 最小的进程，并按照 BIG_STRIDE / priority 增加 stride。正确处理空堆、零优先级、极大优先级、32 位环绕及时间片耗尽。出入队操作同步 rq、lab6_run_pool 和 proc_num。
+
+#### 最终提示词
+
+```text
+[PROMPT]
+根据 Lab6 指导书，在 kern/schedule/default_sched_stride.c 的 lab6 function3 YOUR CODE 标记区域实现基于斜堆的 Stride Scheduling 调度类。先核对 libs/skew_heap.h 的节点结构和比较器返回值约定、sched.h 的 run_queue 与 sched_class、proc.h 中的 lab6_stride 和 lab6_priority 类型，以及 schedule() 选择后立即出队的调用顺序。算法以累计 stride 最小的可运行进程为下一调度对象，以 BIG_STRIDE/priority 为每次被选中的步长，使固定可运行集合中的长期调度份额近似正比于优先级。实现必须处理 32 位环绕、非法零优先级、极大优先级引起的零步长，以及堆根更新和节点生命周期，不得用普通无符号数值排序代替环绕比较。保留已经完成的 RR、前序 Lab5 COW 和教师评分测试，仅在必要的调度类声明或选择位置进行最小衔接修改。
+
+[RELY]
+- struct sched_class：init、enqueue、dequeue、pick_next、proc_tick；struct run_queue：lab6_run_pool 根指针、run_list、proc_num、max_time_slice。
+- struct proc_struct：lab6_run_pool 嵌入斜堆节点、uint32_t lab6_stride、uint32_t lab6_priority、runs、rq、time_slice、need_resched。
+- 类型与常量：uint32_t、int32_t、NULL、MAX_TIME_SLICE、BIG_STRIDE；使用当前 RISC-V GCC 的整数表示约定。
+- libs/skew_heap.h：skew_heap_entry_t、compare_f、skew_heap_init()、skew_heap_insert()、skew_heap_remove()；插入和删除返回新堆根，比较逻辑以 comp(a,b)==-1 作为严格更小的判断。
+- 容器及框架接口：le2proc(..., lab6_run_pool)、list_init()、assert()、sched_init()、schedule()、sched_class_proc_tick()、wakeup_proc()、lab6_set_priority()；教师测试及 user/priority.c。
+
+[GUARANTEE]
+- 实现 static int proc_stride_comp_f(void *a, void *b)、static void stride_init(struct run_queue *rq)、static void stride_enqueue(struct run_queue *rq, struct proc_struct *proc)、static void stride_dequeue(struct run_queue *rq, struct proc_struct *proc)、static struct proc_struct *stride_pick_next(struct run_queue *rq)、static void stride_proc_tick(struct run_queue *rq, struct proc_struct *proc)。
+- 定义 struct sched_class stride_sched_class，名称为 stride_scheduler，绑定五项调度接口，保留 default_sched_class 用于 RR 切换。
+- 维护实际堆根、进程 rq、嵌入堆节点与 proc_num 的一致性；空堆返回 NULL，删除唯一进程后根指针为 NULL。
+- 比较器严格返回 -1、0、1；在真实 stride 差值绝对值不超过 2^31-1 的前提下保持环绕比较正确。明确这一前提，不声称支持任意跨度的动态进程集合。
+- 不修改教师测试来适配实现，保留 lab6 function3 注释并使用学号 2411690。
+
+[SPECIFICATION]
+- 步长常量：定义 BIG_STRIDE 为 0x7FFFFFFFU（2^31-1）。在正优先级且所有步长不超过 BIG_STRIDE 的条件下，固定集合从满足跨度约束的初态开始，每次选择最小 stride 后增加不超过该常量的步长，可保持最大、最小理论累计值之差小于 2^31；不要使用 0xFFFFFFFF 作为 BIG_STRIDE。
+- proc_stride_comp_f()：a、b 是嵌入 PCB 的斜堆节点地址，不是 PCB 地址或 stride 数值。使用 le2proc(a,lab6_run_pool) 和 le2proc(b,lab6_run_pool) 得到对应进程。先按 uint32_t 计算 p->lab6_stride - q->lab6_stride，再转换为 int32_t，在本工具链下根据差值符号返回 -1、0、1。不要直接返回原始差值，否则例如差值为 -20 时教师斜堆的 ==-1 判断会失效；不要先转换两个操作数再作带符号减法以免引入有符号溢出。
+- stride_init()：初始化 run_list 哨兵、置 lab6_run_pool=NULL、proc_num=0；保留有效 max_time_slice，对非正上限恢复 MAX_TIME_SLICE。Stride 仅使用斜堆管理就绪进程，不同时把同一个进程加入链表造成两套队列状态冲突。
+- stride_enqueue()：断言 proc->rq==NULL。新 PCB 已在 alloc_proc 中完成斜堆节点初始化；若 proc->runs==0、proc->lab6_stride==0 且当前堆非空，将新进程 stride 设置为当前根节点对应进程的 stride，减少从绝对零开始追赶的影响。普通重新入队的进程保留累计 stride，不能每次入队都归零，否则长期比例无法保持。调用 skew_heap_insert(rq->lab6_run_pool,&proc->lab6_run_pool,proc_stride_comp_f)，必须将返回的新根写回 rq->lab6_run_pool。若剩余时间片非正或超出上限则重置，合法剩余值保留；设置 proc->rq=rq，proc_num 增加一次。
+- stride_dequeue()：断言进程属于当前队列且 proc_num>0。调用 skew_heap_remove 并接收更新后的根；支持移除根节点、普通节点及唯一节点。删除后调用 skew_heap_init(&proc->lab6_run_pool) 清除旧堆连接，再清空 rq 并递减计数。不释放 PCB，不修改其他进程的 stride，也不在删除前清空仍属于堆的节点指针。
+- stride_pick_next()：堆为空直接返回 NULL，否则通过 le2proc 从根节点恢复最小 stride 的 PCB。以 priority=proc->lab6_priority 非零时的值、否则为 1 计算 pass=BIG_STRIDE/priority，若整数除法结果为零则使用 1，保证被选进程的理论累计值能够继续增长。以 uint32_t 加法执行 proc->lab6_stride += pass，允许按模 2^32 环绕。选择函数只更新被选对象并返回，不删除、不增加或减少 proc_num。由于根的比较键此时已改变，必须依赖现有 schedule() 在关中断保护下立即 dequeue 该根，中间不能进行其他堆操作；若未来改变框架顺序，应重新审查此约定。
+- stride_proc_tick()：若 time_slice>0 则减一，若 time_slice<=0 则置 need_resched=1。累计 stride 在 pick_next 更新而非每 tick 重复累加；tick 不直接调用 schedule、不重设优先级、不操作斜堆。idleproc 由通用框架处理。
+- 理论边界：相同初始累计值、固定可运行集合、稳定优先级和等长完整时间片时，n_i 次调度对应约 n_i*(BIG_STRIDE/p_i) 的累计值，长期选择次数近似正比于 p_i；整数取整、主动让出、有限测试窗口及动态加入会造成偏差。新进程从当前根起步只是本实现的简单策略，不能保证任意长时间睡眠后重新唤醒的进程仍满足半范围不变量；报告应说明此限制，不伪造更完整的虚拟时间机制。
+- 单元验证：空堆选择返回 NULL；构造不同 stride 的多个 PCB 检查最小者被选中；验证比较结果严格为 -1/0/1，并测试跨 UINT32_MAX 的相邻累计值；检查 priority=0、极大权重及时间片耗尽；删除和重新入队后核对根、节点和计数。固定五个进程、优先级 1 至 5，执行足够多轮选择、删除和重新入队，对照长期调度次数比例。
+- 集成验收：通过 sched_init 选择 stride_sched_class 并确认启动日志 stride_scheduler；运行 priority.c，记录每个子进程的 acc、时间与 sched result，比较优先级比例并分析真实波动。用 make grade 核对 Stride Scheduler、输出检查及总分；区分宿主机模拟调度次数与 QEMU 的用户程序执行计数。
+```
+
+#### 实现说明
+
+| 接口 | 主要职责 |
+| --- | --- |
+| proc_stride_comp_f | 根据环绕差值比较两个 PCB 的累计 stride |
+| stride_init | 初始化空斜堆、链表、计数及时间片上限 |
+| stride_enqueue | 将斜堆节点插入优先队列并更新根和计数 |
+| stride_dequeue | 移除指定节点、重置节点和队列归属 |
+| stride_pick_next | 直接取得最小 stride 的根节点并更新累计值 |
+| stride_proc_tick | 扣减剩余时间片并设置调度请求 |
+
+关键比较代码为：
+
+```c
+int32_t diff = (int32_t)(p->lab6_stride - q->lab6_stride);
+return diff < 0 ? -1 : diff > 0 ? 1 : 0;
+```
+
+步长计算为：
+
+```c
+uint32_t priority = proc->lab6_priority ? proc->lab6_priority : 1;
+uint32_t pass = BIG_STRIDE / priority;
+proc->lab6_stride += pass ? pass : 1;
+```
+
+优先级越高，步长越小，进程在被选中后累计值增长越慢，因而能更频繁地获得 CPU。斜堆直接访问根节点即可取得最小值；插入和删除通过合并维护堆结构，摊还复杂度通常为 O(log n)，不是每次扫描全部就绪进程。根节点 stride 更新后框架立即将其删除，不能在此期间再执行其他堆操作。lab6_set_priority() 将零权重转为 1；选择函数仍额外防御零权重及极大权重引起的零步长。
+
+#### 实现迭代过程
+
+**遇到的问题。** 直接返回 stride 差值不一定符合教师斜堆对 -1 的严格判断；直接以普通无符号数值比较会在溢出时选择错误的进程。新建进程从零开始也可能在已运行很久的队列中获得过多追赶机会。
+
+**问题解决策略。** 规范比较器返回值，限制 BIG_STRIDE 并采用模减法。首次调度的新进程在堆非空时从堆根的累计值起步。此处理并不等价于完整的动态虚拟时间管理，长时间睡眠进程重新入队仍是进一步完善方向。
+
+**最终结果。** 官方 Stride Scheduler 测试通过，宿主机 15000 次固定集合调度得到 1000、2000、3000、4000、5000 次，环绕测试通过。实际 priority 结果见第五章。
+
+#### 思考题：调度次数与优先级成正比的原因
+
+对固定、始终可运行的进程集合，设进程 i 的优先级为 w_i，每次被调度累计步长 p_i = BIG_STRIDE / w_i（忽略整数取整误差），调度 n_i 次后 S_i = S_i(0)+n_i p_i。算法每次选择最小 S_i，因此所有累计值保持在有界差值内。运行足够久后，n_i p_i 近似相等，故 n_i/n_j 约等于 w_i/w_j。如果各次分配的时间片长度相同且进程用完时间片，CPU 时间也近似与优先级成正比。主动让出、阻塞、有限测试时间、整数取整和启动过程会产生偏差。
+
+#### 提问 1：如何证明 STRIDE_MAX − STRIDE_MIN ≤ PASS_MAX？
+
+假设固定的可运行集合从相同 stride 开始。初始差值为零。若某轮调度前最大值和最小值之差不超过 PASS_MAX，选择最小值 m 的进程，将其增加 p，且 p≤PASS_MAX。其他值仍处于 [m,m+PASS_MAX]，更新后的值也处于该区间。因此新的最大值与最小值之差仍不超过 PASS_MAX，数学归纳法得证。该结论依赖初始有界和固定集合（或新加入进程满足相应边界条件）；长期休眠进程的动态加入需要更完整的虚拟时间管理，本实验实现不声称处理所有此类情况。
+
+#### 提问 2：32 位无符号 stride 的 BIG_STRIDE 应取多少？
+
+32 位无符号值范围 0 至 2^32-1，有符号差值的正数上界为 2^31-1。令 BIG_STRIDE=0x7FFFFFFF（2147483647），优先级至少为 1，则步长不超过此上界。当理论 stride 差的绝对值不超过该值时，无符号减法再解释为 int32_t 能正确判断顺序。例如 0x10 - 0xFFFFFFF0 的模 2^32 差为 32，所以 0x10 在环绕意义下更大。比较函数返回规范的 -1、0、1，而不是直接返回差值。
+
+#### 调度类切换与提示词验收
+
+在 sched_init 中绑定 stride_sched_class 即可启用 Stride，RR 则绑定 default_sched_class。源码提供 LAB6_USE_RR、LAB6_USE_FIFO、LAB6_USE_SJF 三个编译宏，未指定宏默认 Stride。切换后必须 clean 并重新编译，避免旧目标文件影响结果。斜堆插入、删除均通过返回新根维护队列，取最小值直接访问根。更新根 stride 后由 schedule 立即删除根，在两操作之间不能执行其他堆操作。
+
+代码满足本实验规定的统一接口、权重计算、队列维护和有界溢出比较要求，并通过教师测试。比例关系的严格推导需要固定可运行集合及相同实际使用时间片的假设，不能根据单次 QEMU 结果断言所有动态负载下都精确公平。
+
+### 基础实验实现迭代及兼容性修复
+
+| 问题 | 实际现象或检查结果 | 处理方法 |
+| --- | --- | --- |
+| 前序代码依赖 | Lab6 有前序实验留空位置，COW 还需要异常及内核写入接口 | 迁移实际 Lab5 源码和 COW 依赖，保留 Lab6 调度框架 |
+| RR 独立初始化 | 教师测试独立构造运行队列 | 无效 max_time_slice 恢复默认值 |
+| Stride 比较器 | skew_heap_merge 只识别 comp(a,b)==-1 | 比较器规范返回 -1、0、1，增加环绕测试 |
+| GCC 类型检查 | 首次 make grade 报 gmake build-priority failed | 进入临时评分目录显示编译诊断，定位 kmalloc.c 第 92 行 |
+| 工具链差异 | 宿主机 Clang 不支持 GNU 汇编 LOCAL 宏 | 保留教师汇编约定，最终使用本地 GNU RISC-V 工具链完成评分 |
+
+真实编译错误为：
+
+```text
+kern/mm/kmalloc.c:92:29: error: passing argument 1 of 'kva2page'
+makes pointer from integer without a cast [-Wint-conversion]
+```
+
+通过 `/tmp/lab6_grade` 中的 `make build-priority V=` 定位错误后，在原项目文件修改：
+
+```c
+// 修改前
+free_pages(kva2page(kva), 1 << order);
+// 修改后
+free_pages(kva2page((void *)kva), 1 << order);
+```
+
+kva 为整数型虚拟地址，kva2page 接收 void *。显式转换不改变地址含义，是非 TODO 区域的最小编译兼容性修复。重新执行 make grade 得到 60/60，没有通过修改评分标准解决问题。上述比较器及时间片初始化属于接口检查时规避的风险，不写成已经发生的 QEMU 故障。
+
+### Challenge 1：其他基本调度算法（FIFO 与 SJF）
+
+**负责人**  2411690－白诗雨
+
+#### 模块功能描述
+
+**涉及文件** `kern/schedule/challenge_sched.c`、`default_sched.h`、`sched.c`、`proc.h`、`proc.c`、`user/schedbench.c`、`validation/host_sched_test.c`。
+
+**需要实现的主要函数**
+
+```c
+static void challenge_init(struct run_queue *rq);
+static void challenge_enqueue(struct run_queue *rq, struct proc_struct *proc);
+static void challenge_dequeue(struct run_queue *rq, struct proc_struct *proc);
+static struct proc_struct *fifo_pick_next(struct run_queue *rq);
+static struct proc_struct *sjf_pick_next(struct run_queue *rq);
+static void challenge_tick(struct run_queue *rq, struct proc_struct *proc);
+```
+
+**功能说明与 SPEC**
+
+FIFO 和预测型 SJF 均采用非抢占式策略：时钟节拍记录 CPU burst，不因时间片耗尽强制抢占，进程退出、阻塞或主动让出时重新选择。FIFO 按就绪入队次序选择；SJF 选择预测 CPU burst 最短的进程，预测相同时保留入队顺序。通过统一负载和独立模型测试比较响应、周转和等待时间。
+
+#### 最终提示词
+
+```text
+[PROMPT]
+在已经实现 RR 和 Stride 的单核 RISC-V uCore Lab6 调度框架基础上，完成 Challenge 1 的 FIFO（FCFS）和非抢占式预测型 SJF 两种扩展策略，并设计可复用的对比测试。先阅读 sched.c 中的统一调用顺序、proc_struct 的生命周期及用户库 fork/yield/waitpid/gettime_msec 接口。由于内核不能预先知道用户计算任务的真实长度，SJF 必须根据已观察的 CPU burst 预测下一段运行时间，不读取测试程序私有工作量、不根据 PID 硬编码调度顺序。保留 RR 与 Stride 的实现和评分脚本，默认仍选择 Stride；仅为新调度类、预测字段和测试程序进行必要扩展。Challenge 2 的 CFS 不实现。
+
+[RELY]
+- 调度接口：struct sched_class、struct run_queue、struct proc_struct、MAX_TIME_SLICE、sched_init()、schedule()、sched_class_proc_tick()。
+- 链表操作：list_init()、list_empty()、list_add_before()、list_del_init()、list_next()、le2proc()、assert()；沿用 run_link、rq、proc_num。
+- 新增状态：uint32_t challenge_burst（当前已观察 CPU tick 数）、uint32_t challenge_estimate（下一 burst 的预测长度）；uint64_t 用于安全地求平均。
+- 用户程序接口：fork()、yield()、waitpid()、exit()、gettime_msec()、cprintf()、panic()；Makefile 的 TEST、TESTSTART、TESTSIZE、DEFS 构建约定。
+- 已有调度类：default_sched_class 和 stride_sched_class；不改变教师 RR/Stride 单元测试、priority.c 或评分规则。
+
+[GUARANTEE]
+- 新建 kern/schedule/challenge_sched.c，实现共享的 challenge_init、challenge_enqueue、challenge_dequeue、challenge_tick，以及 fifo_pick_next、sjf_pick_next；定义 fifo_sched_class 和 sjf_sched_class，名称分别为 FIFO_scheduler、SJF_scheduler。
+- 在 proc.h 增加两个预测字段并在 alloc_proc() 中初始化；在 default_sched.h 声明新调度类，在 sched_init() 中通过编译宏选择四种调度策略，保持原有对外接口。
+- 新增 user/schedbench.c，以相同有限 CPU 负载比较四种算法的响应时间、周转时间和总耗时；在宿主机独立模型中补充已知任务服务时间的理想对比。
+- FIFO/SJF 的普通进程 tick 不发起时间片抢占；阻塞、退出和主动 yield 仍可通过既有框架调度。保持空闲进程的原有特殊处理，避免无限运行任务被误称为可强制抢占。
+
+[SPECIFICATION]
+- 公共初始化 challenge_init()：使用 list_init() 建立空就绪链表，lab6_run_pool=NULL，proc_num=0；保留合法最大时间片，非正值恢复 MAX_TIME_SLICE。FIFO 和 SJF 共用同样的容器维护逻辑，避免引入额外队列或重复统计。
+- 公共入队 challenge_enqueue()：断言 rq 为空且 run_link 独立。若 challenge_burst>0，使用指数平均 tau_new=(tau_old+t_last)/2 预测下一段长度；用 uint64_t 保存两项之和，再执行 (sum+1)/2 向上取整后转回 uint32_t，随后将 challenge_burst 清零。未观察到完整正 tick 时保留历史预测。将节点插入队尾，设置所属 rq 并增加 proc_num。不能用预测值替代真正的运行队列归属，也不能将每次预测更新等同于知道实际未来服务时间。
+- 初始预测：PCB 清零后 challenge_burst 为 0，challenge_estimate 取 MAX_TIME_SLICE；后续 fork 创建的 PCB 按自身历史更新，不复制父进程已经累计的 burst。两个新增字段是 Challenge 1 的最小 PCB 扩展，不能覆盖 RR/Stride 的 time_slice 或 lab6_stride。
+- 公共出队 challenge_dequeue()：检查队列归属、非空计数和节点连接状态，使用 list_del_init() 恢复独立节点，清空 rq 并递减 proc_num；不释放 PCB，也不在此重复更新预测值。
+- FIFO 选择 fifo_pick_next()：若链表为空返回 NULL，否则取哨兵后的首节点并用 le2proc 转为 PCB。只选择、不删除。进程退出、阻塞或自愿 yield 后，仍可运行者由框架重新排在队尾；不根据优先级或历史预测重排 FIFO 队列。
+- SJF 选择 sjf_pick_next()：从队首遍历到哨兵，维护 best 指针；初始 best=NULL，遇到更小的 challenge_estimate 才替换 best，预测相等时保留先入队进程。空队列自然返回 NULL；不改变原链表顺序、不在选择阶段出队。该实现每次选择 O(n)，并非抢占式最短剩余时间优先，也不保证长任务在持续短任务到达时不饥饿。
+- 公共节拍 challenge_tick()：仅累计正在运行的普通进程的 challenge_burst；达到 0xFFFFFFFFU 时停止累加，防止无符号环绕。不得像 RR 一样在固定时间片耗尽时设置 need_resched，不清除其他原因已经设置的调度标记。依赖框架现有的主动调度点与 idleproc 处理，不修改中断频率。
+- 调度类切换：在 default_sched.h 添加两个 extern 声明，sched_init() 根据 LAB6_USE_FIFO、LAB6_USE_SJF、LAB6_USE_RR 依次选择对应调度类，无这些宏时仍使用 stride_sched_class。打印选中的 name；每次换算法重新构建，避免旧对象文件保留上一次编译宏。不在运行时直接替换非空队列的数据结构。
+- QEMU 测试：user/schedbench.c 创建 4 个子进程，使用 {6000000,1000000,3000000,2000000} 作为每段循环次数，每个进程执行 3 段计算并在前两段后 yield。计算使用 volatile 局部变量避免整个循环被优化删除；四种算法执行同一程序，不为某种策略修改负载。父进程记录测试起点 begin 和各次 fork 前的 born[i]，子进程记录首次运行时刻 first 与完成时刻 end，输出 response=first-born[i]、turnaround=end-born[i]、finish=end-begin。子进程通过 exit 返回周转时间，父进程按 PID waitpid 回收并求平均，输出 mean turnaround、elapsed 和 jobs；检查 fork/wait 失败并报告错误。
+- 指标口径：response 为从测试记录的创建起点至子进程首次记录运行的时间，包含部分 fork/启动成本；turnaround 为创建起点至完成时刻，elapsed 为整批测试耗时，均以 gettime_msec 的离散时钟为准。平均周转时间的程序输出为整数除法结果，报告用逐项值可计算小数平均。此负载含主动 yield、COW 和系统调用开销，不把响应时间当作纯就绪等待时间，也不凭周转时间减去未测得的 CPU 服务时间推算真实等待时间。
+- 模型与验收：宿主机另行构造四个同时到达、服务时间为 12、2、6、4 tick 的理想任务，计算响应、等待及周转时间，明确忽略上下文切换开销并将已知长度的理想 SJF 与实际预测型 SJF 区分。QEMU 中分别运行四个调度类、用 grep 核实启动名称、记录四个任务和均值，检查 all user-mode processes have quit 与 init check memory pass。比较单次结果时避免宣称普遍最优；如需更稳定统计，可保持相同负载重复运行。最后恢复默认 Stride 并复测官方 make grade，确认扩展没有破坏基础实验。
+```
+
+#### 实现说明
+
+FIFO/SJF 共享链表初始化和出入队操作。FIFO 选择队首；SJF 遍历就绪链表比较 challenge_estimate，严格小于才更新最优候选，从而使预测值相同的进程保持先入队优先。两个策略的 tick 只增加 challenge_burst，不主动设置 need_resched。
+
+预测采用：
+
+```c
+uint64_t sum = (uint64_t)proc->challenge_estimate + proc->challenge_burst;
+proc->challenge_estimate = (uint32_t)((sum + 1) / 2);
+proc->challenge_burst = 0;
+```
+
+这表示历史预测与上次观测各占一半，并向上取整。它并不能提前知道真实任务长度。SJF 扫描的时间复杂度为 O(n)，FIFO 选择队首为 O(1)。
+
+| 策略 | 选择方式 | 抢占属性 | 适用场景与局限 |
+| --- | --- | --- | --- |
+| FIFO | 最先进入就绪队列 | 非抢占 | 简单批处理；长任务可能阻塞后续短任务 |
+| SJF | 最短预测 burst | 非抢占 | 追求较短平均等待/周转；依赖预测，长任务可能饥饿 |
+| RR | 队首轮转 | 时间片抢占 | 交互式、机会均等；时间片大小影响开销 |
+| Stride | 最小累计 stride | 时间片抢占 | 按权重分配 CPU；依赖累计值与队列一致性 |
+
+#### 实现迭代过程
+
+初始设计中，SJF 需要解决内核无法预知下一段计算长度的问题，因此采用历史 burst 预测，而非通过 PID 或测试程序的预设工作量作弊。为区分理论性能与真实运行，设计了同时到达的宿主机模型，以及包含主动 yield、进程创建和 COW 的 QEMU 实际负载。四类调度器均在本地完成运行，具体数据见第五章。
 
 ## 五、测试与验证
 
-### 5.1 普通编译与启动
-
-在最终 COW 版本的源码根目录中执行 `make clean`、`make build-cowtest` 和 `make qemu`，启动内核并运行专项用户程序。关键输出如下。
-
-```text
-check_alloc_page() succeeded!
-check_pgdir() succeeded!
-check_boot_pgdir() succeeded!
-kmalloc_init() succeeded!
-check_vma_struct() succeeded!
-check_vmm() succeeded.
-kernel_execve: pid = 2, name = "cowtest".
-```
-
-启动自检通过，PID 2 成功装载并执行用户程序。完整专项运行结果见下文。
-
-### 5.2 课程评分
-
-```bash
-make grade 2>&1 | tee cow_final_grade.log
-```
-
-| 测试 | result | output | 验证内容 |
-| --- | --- | --- | --- |
-| badsegment | OK | OK | 非法地址访问 |
-| divzero | OK | OK | 课程除零用例预期行为 |
-| softint | OK | OK | 非法软件中断相关行为 |
-| faultread | OK | OK | 非法读取 |
-| faultreadkernel | OK | OK | 用户态内核地址保护 |
-| hello | OK | OK | 用户程序启动与输出 |
-| testbss | OK | OK | BSS 初始化 |
-| pgdir | OK | OK | 用户页表展示 |
-| yield | OK | OK | 主动让出 CPU |
-| badarg | OK | OK | 系统调用参数检查 |
-| exit | OK | OK | 退出及等待 |
-| spin | OK | OK | 调度与终止 |
-| forktest | OK | OK | 进程复制与回收 |
-
-最终终端记录：`Total Score: 130/130`。添加安全性测试文件后再次评分仍为 130/130。最后一次 forktest 用时 3.2s（含调试日志输出）。COW 的复制量分析见 5.4。
-
-![最终课程评分](./images/lab5_grade.png)
-
-> 图 8　查看最终评分日志，13 项测试均通过，总分 130/130。
-
-### 5.3 COW 功能专项测试
+### 5.1 普通编译、启动及课程评分
 
 ```bash
 make clean
-make build-cowtest
-make qemu 2>&1 | tee cow_test.log
+make grade 2>&1 | tee grade.log
 ```
 
-初次使用 `make run-cowtest` 时，Makefile 试图调用 Spike，返回 Error 127。改用 `build-cowtest` 与 `make qemu`，未修改评分脚本。最终实测结果：
-
-![五项 COW 专项测试通过](./images/cow_test_pass.png)
-
-> 图 9　五项功能测试全部通过，用户进程退出与内存回收检查通过。
-
-| 用例 | 实际断言 | 结果 |
-| --- | --- | --- |
-| Test 1 | 子进程 100→200，父进程仍为 100 | PASS |
-| Test 2 | 父进程 300→400，子进程仍为 300 | PASS |
-| Test 3 | 子进程退出后父进程 500→600 | PASS |
-| Test 4 | 孙进程写 800，子进程独立写 900，父进程仍为 700 | PASS |
-| Test 5 | waitpid 写入退出码 123 | PASS |
-
-### 5.4 共享、复制与复用的实际物理页证据
+第一次执行因 kmalloc.c 类型转换失败，修复后重新评分：
 
 ```text
-[COW SHARE] va=0x802000 parent_pa=0x804a4000 child_pa=0x804a4000 ref=2 parent_flags=0x1d3 child_flags=0x113
-[COW COPY] va=0x802000 old_pa=0x804a4000 new_pa=0x805ae000 old_ref=2->1 new_ref=1 flags=0x57
-Test 1: child write isolation PASS
+lab6 injection complete
+priority: (3.8s)
+  -RR Scheduler: OK
+  -Stride Scheduler: OK
+  -check output: OK
+Total Score: 60/60
 ```
 
-父子映射的 PA 相同，flags=0x1d3 与 0x113 均满足 W=0、COW=1；区别为 A/D 位。写入后新 PA 不同，旧引用 2→1，新引用为 1，flags=0x57 中 W 已置位且 COW 已清除。这直接支持延迟复制机制。
+![官方评分 60/60](figures/01_grade.png)
 
-```text
-[COW SHARE] va=0x802000 parent_pa=0x805ae000 child_pa=0x805ae000 ref=2 parent_flags=0x1d3 child_flags=0x113
-[COW REUSE] va=0x802000 pa=0x805ae000 ref=1 flags=0xd7
-Test 3: single reference write PASS
-```
+> 图 1　官方 RR、Stride 和 priority 输出检查均通过，最终评分 60/60。
 
-同一物理地址在 ref=1 时恢复 W，未分配新数据页。多级 fork 则观察到原物理页 0x805ae000 的引用计数 2→3→2→1，孙进程新页为 0x805b6000，子进程新页为 0x805ad000。
+### 5.2 RR 与 Stride 的 priority 专项运行
 
-```text
-[COW REUSE] va=0x802000 pa=0x805ae000 ref=1 flags=0xd7
-[COW KWRITE] va=0x802004 COW resolved before kernel write
-Test 5: kernel write to user memory PASS
-init check memory pass.
-```
-
-Test 5 验证了内核通过 `copy_to_user()` 主动解除单引用 COW 页的过程。日志显示页面成功恢复写权限，随后退出码 123 正确写回用户空间，体现进程等待机制与 COW 内存管理机制的协同。
-
-| 统计项（cowtest） | 实测次数 |
-| --- | ---: |
-| SHARE | 1536 |
-| COPY | 10 |
-| REUSE | 10 |
-| KWRITE | 1 |
-
-**定量分析。** COPY 与 REUSE 合计记录 20 次成功解除 COW 的页面处理事件，其中实际分配新数据页并复制 10 次，单引用页面直接恢复写权限 10 次，各占 50%。按 4 KiB 页大小计算，实际复制量为 10 × 4 KiB = 40 KiB。相对于每次解除 COW 都分配并复制新页的策略，单引用优化减少 10 次新数据页分配及额外 40 KiB 的数据复制操作。
-
-这说明 COW 不仅将复制延迟到实际写入时，还能依据引用计数进一步判断复制的必要性。SHARE 的 1536 次是累计共享映射事件，并非独立物理页数量或峰值驻留页数；KWRITE 是内核主动处理 COW 的附加记录，与 COPY/REUSE 可能重合，不应相加作为独立缺页数。因此 50% 仅表示本次两类成功处理事件中复用的占比，不代表整个系统的内存节省率或性能加速比。
-
-![COW 关键日志及操作次数统计](./images/cow_evidence.png)
-
-> 图 10　从 cow_test_success.log 提取数据页共享、复制、复用和内核写入记录，并统计完整日志中的四类操作次数。
-
-### 5.5 原本只读页面保护测试
+分别选择 RR 与默认 Stride：
 
 ```bash
 make clean
-make build-cowprotect
-make qemu 2>&1 | tee cow_protect.log
+make DEFS=-DLAB6_USE_RR qemu 2>&1 | tee rr-qemu.log
+make clean
+make qemu 2>&1 | tee stride-qemu.log
 ```
 
-![只读页面保护测试通过](./images/cow_protect_pass.png)
+`priority.c` 首先将父进程优先级设为 6，创建五个子进程，子进程优先级依次为 1–5。各子进程重复计算，每累加 4000 次检查系统时间，超过 MAX_TIME=2000 ms 后退出；父进程通过 waitpid 取得累计计数，最后按第一个子进程的结果计算近似整数比例。有限测量窗口中不同进程开始执行及设置权重的时刻可能不同，acc 只是 CPU 执行量的近似指标。
 
-> 图 11　预期的用户态写入缺页异常，子进程被终止，父进程及内存回收检查正常。
+五个进程优先级按 PID 3 至 7 对应 1 至 5。
 
-| 观测量 | 实际值 |
-| --- | --- |
-| status | 0x40020，SPP=0 |
-| epc | 0x800798 |
-| tval | 0x800bf8 |
-| cause | 0xf |
-| 子进程退出码 | -9（-E_KILLED） |
-| Test 6 | read-only page protection PASS |
-| 内存检查 | init check memory pass. |
+| PID | 优先级 | RR acc | Stride 第一次 acc | Stride 第二次 acc | 第二次占比 | 理论占比 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 3 | 1 | 492000 | 244000 | 196000 | 8.1% | 6.7% |
+| 4 | 2 | 476000 | 352000 | 364000 | 15.0% | 13.3% |
+| 5 | 3 | 480000 | 556000 | 492000 | 20.3% | 20.0% |
+| 6 | 4 | 488000 | 732000 | 616000 | 25.5% | 26.7% |
+| 7 | 5 | 420000 | 492000 | 752000 | 31.1% | 33.3% |
 
-程序通过 `waitpid` 检查非法写入子进程的退出码，并断言父进程只读数据保持原值。这里的 trapframe 是预期的保护性异常，不是 kernel panic。
+RR 输出 `sched result: 1 1 1 1 1`，各进程累计执行次数较接近。Stride 第一次输出 `1 1 2 3 2`，存在明显波动；第二次输出 `1 2 3 3 4`，acc 随优先级单调增加，占比与理论比例最大偏差约 2.3 个百分点（按未四舍五入数据约 2.26）。`acc` 是循环累计计数，并非直接测得的 CPU 时间；`sched result` 是以第一个子进程计数为基准计算并近似四舍五入后的整数比例。结合宿主机固定集合的 15000 次调度实验，可验证比例调度的基本规律，但不宣称每次 QEMU 运行都严格满足权重比例。两种算法均正常完成用户进程退出及内存检查。
 
-### Challenge 2：说明该用户程序是何时被预先加载到内存中的？与我们常用操作系统的加载有何区别，原因是什么？
+![RR priority 实测](figures/02_rr_priority.png)
 
-**负责人**  2411564－刘欣怡
+> 图 2　RR 实测各进程累计执行次数接近，比例为 1:1:1:1:1。
 
-以 cowtest 为例，该用户程序通过三步预先加载到内存中。
+![Stride 第一次实测](figures/03_stride_trial1.png)
 
-1. **在编译链接阶段**：用户程序被编译成 ELF 文件，并通过 Makefile/链接脚本以二进制对象形式嵌入内核镜像，例如形成 `_binary_obj_user_cowtest_start` 这类符号。
-2. **在 QEMU 启动阶段**：bootloader 把整个内核镜像读入物理内存，因此用户程序的 ELF 副本也随内核一起进入了物理内存，但它还只是内核地址空间中的一份 ELF 数据。
-3. **在 execve 阶段**：内核执行 `kernel_execve` / `do_execve`，最终调用 `load_icode`。`load_icode` 解析 ELF program header，为 `PT_LOAD` 段分配物理页、建立用户页表映射，并把 ELF 段内容复制到新分配的用户物理页中。之后返回用户态执行。
+> 图 3　Stride 第一次实测存在波动，保留原始结果。
 
-与我们常用操作系统的区别
+![Stride 第二次实测](figures/04_stride_trial2.png)
 
-| 项目 | ucore | 常用 OS（如 Linux） |
-|---|---|---|
-| 可执行文件位置 | 编译时嵌入内核镜像 | 文件系统中 |
-| 加载时机 | execve 时 load_icode 解析并复制 ELF 段 | execve 读 ELF，建立 VMA，文件页通常按需缺页读入 |
-| 加载方式 | eager copy，一次性分配并复制段 | demand paging，代码/数据页首次访问时从文件/page cache 读入 |
-| 文件映射 | 基本没有文件页 COW | 私有文件映射使用 COW，Dirty COW 就与这类路径相关 |
+> 图 4　Stride 第二次实测累计执行次数随优先级递增。
 
-原因：ucore 实验没有完整文件系统和按需分页，所以用户程序作为内核镜像的一部分预置，load_icode 直接从内存中的 ELF 副本复制到用户地址空间。常用 OS 则从文件系统读 ELF，并常用 mmap 和缺页实现按需加载。
+### 5.3 宿主机调度器专项测试
+
+```bash
+sh validation/run_host_tests.sh
+```
+
+该测试直接调用实际调度类接口，不启动 RISC-V 客户机。已保存的 `validation/host_test.log` 记录如下：
+
+```text
+[Test RR Scheduler] PASS
+[Test Stride Scheduler] PASS
+Stride dispatches: 1000 2000 3000 4000 5000
+Stride wraparound PASS
+RR_scheduler ordering PASS
+FIFO_scheduler ordering PASS
+SJF_scheduler ordering PASS
+```
+
+五个始终可运行进程分别使用权重 1、2、3、4、5，15000 次调度的份额恰好与权重成比例。环绕测试验证有界的 32 位差值比较。该结果与 QEMU 实测相互补充，但不能替代本地官方评分。
+
+### 5.4 Challenge 1：宿主机定量模型对比
+
+四个任务同时到达，CPU 服务时间分别为 12、2、6、4 tick，RR/Stride 时间片为 5 tick，Stride 权重相等，SJF 输入准确的服务时间估计以展示理想情况。宿主机直接调用实际调度类接口。指标均为四任务平均值，未计入上下文切换成本。
+
+| 策略 | 平均等待/tick | 平均响应/tick | 平均周转/tick | 总耗时/tick |
+| --- | ---: | ---: | ---: | ---: |
+| FIFO | 11.50 | 11.50 | 17.50 | 24 |
+| SJF | 5.00 | 5.00 | 11.00 | 24 |
+| RR | 11.25 | 6.00 | 17.25 | 24 |
+| Stride | 9.25 | 6.00 | 15.25 | 24 |
+
+FIFO 首个长作业导致后续短作业等待；理想 SJF 优先完成短作业；RR 改善首次响应；等权 Stride 的具体顺序受斜堆同值处理影响。这是确定性模型的结果，而非真实机器性能。
+
+### 5.5 Challenge 1：四种调度器 QEMU 实测
+
+**运行命令**
+
+```bash
+make clean
+make DEFS='-DLAB6_USE_FIFO -DTEST=schedbench -DTESTSTART=_binary_obj___user_schedbench_out_start -DTESTSIZE=_binary_obj___user_schedbench_out_size' qemu 2>&1 | tee fifo-bench.log
+make clean
+make DEFS='-DLAB6_USE_SJF -DTEST=schedbench -DTESTSTART=_binary_obj___user_schedbench_out_start -DTESTSIZE=_binary_obj___user_schedbench_out_size' qemu 2>&1 | tee sjf-bench.log
+make clean
+make DEFS='-DLAB6_USE_RR -DTEST=schedbench -DTESTSTART=_binary_obj___user_schedbench_out_start -DTESTSIZE=_binary_obj___user_schedbench_out_size' qemu 2>&1 | tee rr-bench.log
+make clean
+make DEFS='-DTEST=schedbench -DTESTSTART=_binary_obj___user_schedbench_out_start -DTESTSIZE=_binary_obj___user_schedbench_out_size' qemu 2>&1 | tee stride-bench.log
+```
+
+**测试负载及指标定义**
+
+测试程序 `user/schedbench.c` 创建四个子进程，循环次数分别为 6000000、1000000、3000000、2000000，每个进程执行三段计算，在前两段之后主动 yield。首次响应时间为首次执行时间减去创建前记录的时刻，周转时间为结束时间减去该时刻，finish 是相对整个测试开始的结束时间。四种调度器使用相同代码；每次切换前清理构建产物。测试中的主动让出会使非抢占式 FIFO/SJF 在段间重新调度，因此不能将该负载等同于四个一次执行到底的作业。SJF 初始预测相同，随后依靠实际 burst 更新预测，并非预知作业长度。
+
+| 调度器 | Job | 响应/ms | 周转/ms | 完成时刻/ms |
+| --- | ---: | ---: | ---: | ---: |
+| FIFO | 0 | 40 | 200 | 200 |
+| FIFO | 1 | 60 | 190 | 200 |
+| FIFO | 2 | 50 | 210 | 230 |
+| FIFO | 3 | 60 | 210 | 240 |
+| SJF | 0 | 40 | 130 | 130 |
+| SJF | 1 | 120 | 140 | 150 |
+| SJF | 2 | 130 | 180 | 200 |
+| SJF | 3 | 180 | 210 | 240 |
+| RR | 0 | 40 | 230 | 230 |
+| RR | 1 | 60 | 160 | 170 |
+| RR | 2 | 50 | 220 | 240 |
+| RR | 3 | 60 | 170 | 200 |
+| Stride | 0 | 70 | 240 | 240 |
+| Stride | 1 | 50 | 180 | 190 |
+| Stride | 2 | 30 | 140 | 160 |
+| Stride | 3 | 10 | 170 | 200 |
+
+| 调度策略 | 平均响应/ms | 平均周转/ms | 总耗时/ms |
+| --- | ---: | ---: | ---: |
+| FIFO | 52.5 | 202.5 | 240 |
+| SJF | 117.5 | 165 | 240 |
+| RR | 52.5 | 195 | 240 |
+| Stride | 40 | 182.5 | 240 |
+
+FIFO 与 Stride 程序输出的平均周转时间分别为 202 和 182 ms，原因是整数除法截断，表中采用各任务原始数据求得的平均值。SJF 相比 FIFO 的平均周转时间降低约 18.5%，但平均响应时间增加；Stride 在本次负载中平均响应时间最短。四种策略总耗时均为 240 ms。RR 和 FIFO 的平均响应时间恰好相同，不代表一般情况下总是相同。Stride 测试中的子进程使用默认权重，权重差异另由 priority.c 验证。上述数据为单次测试，时钟粒度、创建开销、主动 yield 和 COW 日志都会影响结果，不将其推广为普遍性能排名。未直接测量纯就绪队列等待时间，不以周转减响应替代等待时间。
+
+![FIFO 性能测试](figures/05_fifo_bench.png)
+
+> 图 5　FIFO 四个任务均正常退出，平均周转时间输出为 202 ms。
+
+![SJF 性能测试](figures/06_sjf_bench.png)
+
+> 图 6　SJF 平均周转时间输出为 165 ms。
+
+![RR 性能测试](figures/07_rr_bench.png)
+
+> 图 7　RR 平均周转时间输出为 195 ms。
+
+![Stride 性能测试](figures/08_stride_bench.png)
+
+> 图 8　Stride 平均周转时间输出为 182 ms。
+
+![四种调度类名称确认](figures/09_scheduler_check.png)
+
+> 图 9　日志确认四次运行分别使用 FIFO、SJF、RR、Stride。
+
+四次运行均输出 `all user-mode processes have quit.` 和 `init check memory pass.`，日志中调度类名称与预期一致。宿主机模型额外覆盖同时到达且无主动让出的情形，与真实 QEMU 混合 burst 测试互相补充。
+
+**指标的定量解释。** 响应时间反映任务从创建前记录时刻到首次获得执行的延迟，周转时间反映从该时刻到任务完成的总时间。两者不能简单相减得到纯就绪等待时间，因为任务还包含实际执行和主动让出。SJF 在这组实际数据中平均周转时间减少 37.5 ms，约 18.5%，但响应时间增加 65 ms；Stride 的平均响应为 40 ms，比 RR 的 52.5 ms 低约 23.8%。四次总耗时相同，且时间测量以 10 ms 为粒度，不能据此宣称算法切换开销完全相同。
+
+### 5.6 调度类切换确认及前序功能观察
+
+执行 `grep "sched class:" fifo-bench.log sjf-bench.log rr-bench.log stride-bench.log` 确认四种调度类实际生效（图 9）。测试截图同时出现 COW SHARE、COPY、REUSE，分别反映共享页建立、写入复制、单引用恢复权限；说明本次运行中前序 COW 路径仍被实际调用。所有测试结束均出现 `all user-mode processes have quit.` 与 `init check memory pass.`，表明测试中的进程退出和内存回收检查完成，但不替代对 Lab5 所有 COW 专项场景的独立回归测试。
 
 ## 六、实验总结与收获
 
 ### 对操作系统的理解
 
-Lab5 将前序实验的页分配、异常处理与线程调度连接到真实用户程序执行。用户态与内核态隔离通过 PTE 权限和特权级共同实现，系统调用提供受控入口；fork、exec、exit、wait 共同构成进程生命周期。COW 进一步体现逻辑地址空间与物理页面所有权可以分离，页面复制并不一定需要发生在 fork 时。
+Lab6 将前序实验的进程创建、陷阱处理与上下文切换组织为统一调度框架。调度策略不直接负责保存 CPU 现场，时钟中断也不直接决定下一个进程，而是通过函数指针接口和 need_resched 标志协同完成。RR 的公平是相近的运行机会，Stride 的公平是按权重分配份额；SJF 与 FIFO 体现响应时间、周转时间及实现开销之间的不同取舍。
 
 **本实验的重要知识点及其与 OS 原理的联系**
 
-| 实验实现 | 对应原理与关系 |
+| 实验知识点 | 对应 OS 原理及关系 |
 | --- | --- |
-| ELF、load_icode、VMA | 程序装载与虚拟地址空间布局 |
-| satp、PTE、TLB | 分页地址翻译及内存保护 |
-| ecall、trapframe、sret | 系统调用、异常和特权级转换 |
-| fork、copy_thread | 进程创建、双返回语义和上下文恢复 |
-| exit、wait、PROC_ZOMBIE | 进程生命周期与两阶段资源回收 |
-| need_resched、yield、kill | 调度请求和进程控制 |
-| PTE_COW、page_ref | 延迟复制、共享与引用计数 |
-| copy_to_user | 用户指针校验和内核访问边界 |
-| TCG、helper | 指令模拟与架构语义实现 |
+| PCB 的 state、need_resched、context | 进程状态、调度请求与上下文保存；RUNNABLE 在本实现同时包含正在运行和等待运行状态 |
+| trap、proc_run、switch_to | 中断响应、特权级转换与上下文切换；trapframe 保存被中断状态，context 保存内核切换所需寄存器 |
+| run_queue、sched_class | 就绪队列和机制策略分离；框架通过函数指针实现策略替换 |
+| RR 时间片 | 抢占式调度、响应时间、公平性、调度开销 |
+| Stride、优先级、斜堆 | 比例份额调度、虚拟累计值与优先队列，区别于固定优先级总是优先执行 |
+| FIFO、SJF | 非抢占式调度、护航效应、平均等待时间、CPU burst 预测 |
+| COW 与地址空间切换 | 进程内存隔离、写时复制和页表管理，属于前序实验基础而非调度策略 |
 
 **OS 原理中重要但本实验尚未完整涉及的内容**
 
-- 完整文件系统及从文件动态装载程序、按需分页和页面置换。
-- 多核调度与页表并发修改、跨核 TLB 同步、引用计数原子化。
-- 文件映射与页缓存、完整的 Linux COW 并发路径、信号和更丰富的进程间通信。
-- 大规模压力下的性能对照和内存不足故障注入；当前专项测试主要针对单核功能、权限及回收。
+- 多核调度、每 CPU 运行队列、跨核唤醒、负载均衡、CPU 亲和性及任务迁移。
+- 实时调度（如 EDF、RM）、截止时间和可调度性分析，以及优先级反转与优先级继承。
+- 更复杂的 I/O 密集型负载、交互进程动态优先级、睡眠进程的完整虚拟时间管理及长期饥饿保护。
+- Linux 的 CFS 及更新的公平调度机制、NUMA 拓扑和调度域；Challenge 2 本次未实现。
+- 多轮统计、上下文切换成本的独立测量及更大规模压力测试；本次 QEMU 性能结果主要验证功能和相对现象。
 
-### AI协作开发的经验
+### AI 协作开发的经验
 
-本次实验首先按教师接口实现基础功能，遇到 GCC 编译错误、SLOB 内存回收失败、用户除零用例优化差异时，从编译日志、运行输出和反汇编分别定位。基础满分后复制独立目录实现 Challenge，避免破坏已验证版本。双重 GDB 中以实际指令地址、QEMU 源码行与 CSR 数据为准，不机械照搬教师视频。COW 专项测试又发现基础评分未暴露的内核写入异常，最终通过 grep、addr2line 和真实测试闭环验证。
+本次实验采用先读接口、再写 SPEC、生成候选代码、检查源码和实际运行的流程。前序实现优先从已有 Lab5 代码迁移，而不是让 AI 重新生成全部内存管理逻辑。RR 的独立初始化和 Stride 的比较函数说明，仅知道算法原理不足以保证实现符合教师提供的数据结构接口。首次本地评分失败时，通过临时评分目录的详细编译输出定位了 kmalloc.c，而不是盲目改动已实现的调度算法。
 
-AI 适合辅助规范化接口、生成候选实现及解释日志，但代码是否真正保存、是否进入编译产物、是否符合权限边界，必须使用本地工具验证。此次日志遗漏就是这一点的具体例证。
+验证分为宿主机固定集合及环绕测试、官方评分、QEMU 实际运行三层。宿主机模型适合验证确定性的调度规则，官方评分检查课程要求，真实运行则反映进程创建、COW 和测量窗口等因素的影响。AI 生成的报告和代码必须以实际测试数据为准，特别是不能只保留理想比例或把模型结果当成真实运行结果。
 
 ### 实验结论
 
-本次实验在 Lab2 物理内存管理、Lab3 中断与异常处理以及 Lab4 内核线程管理的基础上，完成了用户程序装载、系统调用、用户进程复制与进程生命周期管理，实现了从内核线程到独立用户进程的功能扩展。最终 COW 版本通过课程提供的全部 13 项测试，评分达到 130/130。
+本次实验在已完成的 Lab2–5 基础上，实现了调度器框架的准备、PCB 调度字段初始化和时钟节拍转发，完成了 RR 与 Stride 两种调度算法。官方 make grade 最终得到 60/60，RR 实测输出 1:1:1:1:1；Stride 两次 QEMU 测试存在波动，第二次累计执行次数按优先级递增，与理论份额的最大偏差约 2.3 个百分点。宿主机 15000 次固定集合调度进一步验证了 1:2:3:4:5 的调度次数比例和环绕处理。
 
-分支任务通过客户机 GDB 与宿主机 GDB 的联合调试，跟踪了 ecall 指令翻译、异常进入、sret 指令翻译及特权级恢复的完整路径。用户程序从地址 0x8001e0 发起系统调用，经内核处理后成功返回 0x8001e4，验证了 U 态与 S 态之间的正确切换，并加深了对 QEMU TCG 与 RISC-V Sv39 地址翻译之间关系的理解。
-
-Challenge 通过 PTE_COW 软件标志位、共享物理页、写入缺页处理及单引用优化实现写时复制，并解决了内核写入 COW 用户页的权限问题。五项功能专项测试及一项只读保护测试全部通过，两组测试均通过内存回收检查。
-
-实际运行日志记录了 1536 次共享映射事件、10 次物理页复制、10 次单引用页面复用和 1 次内核主动解除 COW 的记录，验证了共享、延迟复制、权限恢复及内核写回路径。其中单引用优化避免了额外 40 KiB 的页面复制，体现了根据物理页引用状态进行动态资源管理的优势。
-
-通过本次实验，进一步理解了虚拟内存、特权级切换、进程调度、资源回收与内存保护之间的联系，并掌握了利用系统日志、反汇编、双重 GDB 和专项测试定位操作系统故障的方法。
+Challenge 1 新增 FIFO 与基于 CPU burst 预测的 SJF，在相同 schedbench 工作负载下完成四种调度类的实际运行。SJF 平均周转时间为 165 ms，Stride 平均响应时间为 40 ms，分别在本次测量中最短；四次总耗时均为 240 ms。所有测试均正常完成用户进程退出并通过内存检查。由此理解了调度器的机制与策略分离、权重公平、响应时间和周转时间之间的关系，也进一步掌握了结合源码、评分与运行日志进行操作系统调试的方法。

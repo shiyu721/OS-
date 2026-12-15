@@ -67,7 +67,7 @@ _save_context:
 
     .macro RESTORE_ALL
 
-    #lab3：填写你在lab3中实现的代码，并进行修改补充
+    #lab5:填写你在lab5中实现的代码
     LOAD t0, 32*REGBYTES(sp)
     LOAD t1, 33*REGBYTES(sp)
     # Keep interrupts disabled until sret restores SIE from SPIE.
@@ -119,7 +119,7 @@ _save_context:
 __alltraps:
     SAVE_ALL
 
-    #lab3:填写你在lab3中实现的代码
+    #lab3:填写你在lab3中完成的代码
     mv a0, sp
     call trap
     # sp should be the same as before "jal trap"

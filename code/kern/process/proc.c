@@ -105,6 +105,7 @@ void proc_run(struct proc_struct *proc)
 }
 
 //lab5 function2 2411846 update alloc_proc
+//lab6 function1-1 2411564 update alloc_proc
 static struct proc_struct *alloc_proc(void)
 {
     struct proc_struct *proc = kmalloc(sizeof(*proc));
@@ -115,6 +116,14 @@ static struct proc_struct *alloc_proc(void)
         proc->pgdir = boot_pgdir_pa;
         list_init(&proc->list_link);
         list_init(&proc->hash_link);
+        proc->rq = NULL;
+        list_init(&proc->run_link);
+        proc->time_slice = 0;
+        skew_heap_init(&proc->lab6_run_pool);
+        proc->lab6_stride = 0;
+        proc->lab6_priority = 1;
+        // lab6 Challenge 1: initial CPU-burst estimate (ticks).
+        proc->challenge_estimate = MAX_TIME_SLICE;
     }
     return proc;
 }
@@ -788,7 +797,7 @@ static int user_main(void *arg)
 #ifdef TEST
     return KERNEL_EXECVE2(TEST, TESTSTART, TESTSIZE);
 #else
-    return KERNEL_EXECVE(hello);
+    return KERNEL_EXECVE(priority);
 #endif
 }
 
@@ -842,4 +851,14 @@ void cpu_idle(void)
         if (current->need_resched)
             schedule();
     }
+}
+
+// For lab6, set the process's priority (bigger value will get more CPU time)
+void lab6_set_priority(uint32_t priority)
+{
+    cprintf("set priority to %d\n", priority);
+    if (priority == 0)
+        current->lab6_priority = 1;
+    else
+        current->lab6_priority = priority;
 }

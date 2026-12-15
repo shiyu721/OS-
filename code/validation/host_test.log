@@ -1,0 +1,11 @@
+[Test RR Scheduler] PASS
+[Test Stride Scheduler] PASS
+Stride dispatches: 1000 2000 3000 4000 5000
+Stride wraparound PASS
+RR_scheduler ordering PASS
+FIFO_scheduler ordering PASS
+SJF_scheduler ordering PASS
+Model FIFO_scheduler: total_wait=46 total_response=46 total_turnaround=70 makespan=24 (4 jobs, ticks)
+Model SJF_scheduler: total_wait=20 total_response=20 total_turnaround=44 makespan=24 (4 jobs, ticks)
+Model RR_scheduler: total_wait=45 total_response=24 total_turnaround=69 makespan=24 (4 jobs, ticks)
+Model stride_scheduler: total_wait=37 total_response=24 total_turnaround=61 makespan=24 (4 jobs, ticks)

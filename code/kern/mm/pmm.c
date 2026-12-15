@@ -167,6 +167,8 @@ static void enable_paging(void)
 }
 
 
+
+
 // boot_map_segment - setup&enable the paging mechanism
 // parameters
 //  la:   linear address of this memory need to map (after x86 segment map)
@@ -301,15 +303,17 @@ struct Page *get_page(pde_t *pgdir, uintptr_t la, pte_t **ptep_store)
 static inline void page_remove_pte(pde_t *pgdir, uintptr_t la, pte_t *ptep)
 {
     if (*ptep & PTE_V)
-    {
-        struct Page *page = pte2page(*ptep);
-        page_ref_dec(page);
-        if (page_ref(page) == 0)
-        {
+    { //(1) check if this page table entry is
+        struct Page *page =
+            pte2page(*ptep); //(2) find corresponding page to pte
+        page_ref_dec(page);  //(3) decrease page reference
+        if (page_ref(page) ==
+            0)
+        { //(4) and free this page when page reference reachs 0
             free_page(page);
         }
-        *ptep = 0;
-        tlb_invalidate(pgdir, la);
+        *ptep = 0;                 //(5) clear second page table entry
+        tlb_invalidate(pgdir, la); //(6) flush tlb
     }
 }
 
@@ -395,7 +399,54 @@ void exit_range(pde_t *pgdir, uintptr_t start, uintptr_t end)
     } while (d1start != 0 && d1start < end);
 }
 
+//lab4 请补充你在lab4中的代码
+int page_insert(pde_t *pgdir, struct Page *page, uintptr_t la, uint32_t perm)
+{
+    pde_t *root_entry = &pgdir[PDX1(la)];
+    pde_t old_root_entry = *root_entry;
+    pte_t *ptep = get_pte(pgdir, la, 1);
+    if (ptep == NULL)
+    {
+        // If get_pte allocated only the first table, release it on failure.
+        if (!(old_root_entry & PTE_V) && (*root_entry & PTE_V))
+        {
+            struct Page *table = pde2page(*root_entry);
+            *root_entry = old_root_entry;
+            asm volatile("sfence.vma" ::: "memory");
+            free_page(table);
+        }
+        return -E_NO_MEM;
+    }
 
+    if (!(*ptep & PTE_V) || pte2page(*ptep) != page)
+    {
+        page_ref_inc(page);
+        page_remove_pte(pgdir, la, ptep);
+    }
+
+    // A leaf needs R or X, and Sv39 reserves the W=1, R=0 combination.
+    if ((perm & PTE_W) || !(perm & (PTE_R | PTE_X)))
+    {
+        perm |= PTE_R;
+    }
+    *ptep = pte_create(page2ppn(page), perm);
+    tlb_invalidate(pgdir, la);
+    return 0;
+}
+
+void page_remove(pde_t *pgdir, uintptr_t la)
+{
+    pte_t *ptep = get_pte(pgdir, la, 0);
+    if (ptep != NULL)
+    {
+        page_remove_pte(pgdir, la, ptep);
+    }
+}
+
+
+
+
+//lab5 请补充你在lab5中的代码
 //lab5 function3 2411846
 #include <proc.h>
 
@@ -481,49 +532,8 @@ void print_pgdir(void)
     }
 }
 
-//lab4 请补充你在lab4中的代码
-int page_insert(pde_t *pgdir, struct Page *page, uintptr_t la, uint32_t perm)
-{
-    pde_t *root_entry = &pgdir[PDX1(la)];
-    pde_t old_root_entry = *root_entry;
-    pte_t *ptep = get_pte(pgdir, la, 1);
-    if (ptep == NULL)
-    {
-        // If get_pte allocated only the first table, release it on failure.
-        if (!(old_root_entry & PTE_V) && (*root_entry & PTE_V))
-        {
-            struct Page *table = pde2page(*root_entry);
-            *root_entry = old_root_entry;
-            asm volatile("sfence.vma" ::: "memory");
-            free_page(table);
-        }
-        return -E_NO_MEM;
-    }
 
-    if (!(*ptep & PTE_V) || pte2page(*ptep) != page)
-    {
-        page_ref_inc(page);
-        page_remove_pte(pgdir, la, ptep);
-    }
 
-    // A leaf needs R or X, and Sv39 reserves the W=1, R=0 combination.
-    if ((perm & PTE_W) || !(perm & (PTE_R | PTE_X)))
-    {
-        perm |= PTE_R;
-    }
-    *ptep = pte_create(page2ppn(page), perm);
-    tlb_invalidate(pgdir, la);
-    return 0;
-}
-
-void page_remove(pde_t *pgdir, uintptr_t la)
-{
-    pte_t *ptep = get_pte(pgdir, la, 0);
-    if (ptep != NULL)
-    {
-        page_remove_pte(pgdir, la, ptep);
-    }
-}
 
 
 // invalidate a TLB entry, but only if the page tables being

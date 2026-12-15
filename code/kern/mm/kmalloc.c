@@ -157,71 +157,40 @@ static void *slob_alloc(size_t size, gfp_t gfp, int align)
 
 static void slob_free(void *block, int size)
 {
-    slob_t *cur, *b = (slob_t *)block;
-    unsigned long flags;
+	slob_t *cur, *b = (slob_t *)block;
+	unsigned long flags;
 
-    if (!block)
-        return;
+	if (!block)
+		return;
 
-    if (size)
-        b->units = SLOB_UNITS(size);
+	if (size)
+		b->units = SLOB_UNITS(size);
 
-    /* Find reinsertion point */
-    spin_lock_irqsave(&slob_lock, flags);
+	/* Find reinsertion point */
+	spin_lock_irqsave(&slob_lock, flags);
+	for (cur = slobfree; !(b > cur && b < cur->next); cur = cur->next)
+		if (cur >= cur->next && (b > cur || b < cur->next))
+			break;
 
-    for (cur = slobfree;
-         !(b > cur && b < cur->next);
-         cur = cur->next)
-    {
-        if (cur >= cur->next &&
-            (b > cur || b < cur->next))
-            break;
-    }
+	if (b + b->units == cur->next)
+	{
+		b->units += cur->next->units;
+		b->next = cur->next->next;
+	}
+	else
+		b->next = cur->next;
 
-    /* Merge with the next block within the same page. */
-    if (b + b->units == cur->next &&
-        ROUNDDOWN((uintptr_t)b, PAGE_SIZE) ==
-        ROUNDDOWN((uintptr_t)cur->next, PAGE_SIZE))
-    {
-        b->units += cur->next->units;
-        b->next = cur->next->next;
-    }
-    else
-        b->next = cur->next;
+	if (cur + cur->units == b)
+	{
+		cur->units += b->units;
+		cur->next = b->next;
+	}
+	else
+		cur->next = b;
 
-    slob_t *prev = cur;
+	slobfree = cur;
 
-    /* Merge with the previous block within the same page. */
-    if (cur + cur->units == b &&
-        ROUNDDOWN((uintptr_t)cur, PAGE_SIZE) ==
-        ROUNDDOWN((uintptr_t)b, PAGE_SIZE))
-    {
-        cur->units += b->units;
-        cur->next = b->next;
-
-        b = cur;
-
-        for (prev = b; prev->next != b;
-             prev = prev->next)
-            ;
-    }
-    else
-        cur->next = b;
-
-    /* Return a completely free page to PMM. */
-    if (size != PAGE_SIZE &&
-        PGOFF((uintptr_t)b) == 0 &&
-        b->units == SLOB_UNITS(PAGE_SIZE))
-    {
-        prev->next = b->next;
-        slobfree = prev;
-
-        __slob_free_pages((uintptr_t)b, 0);
-    }
-    else
-        slobfree = cur;
-
-    spin_unlock_irqrestore(&slob_lock, flags);
+	spin_unlock_irqrestore(&slob_lock, flags);
 }
 
 void slob_init(void)
