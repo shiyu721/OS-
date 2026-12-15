@@ -492,17 +492,7 @@ int copy_range(pde_t *to, pde_t *from,
                 tlb_invalidate(from, start);
             }
 
-            // lab5 Challenge 2411690: observe successful COW sharing.
-            if (perm & PTE_COW) {
-                pte_t *child_pte = get_pte(to, start, 0);
-                cprintf("[COW SHARE] va=0x%lx parent_pa=0x%lx child_pa=0x%lx ref=%d parent_flags=0x%lx child_flags=0x%lx\n",
-                        (unsigned long)start,
-                        (unsigned long)PTE_ADDR(*pte),
-                        (unsigned long)PTE_ADDR(*child_pte),
-                        page_ref(source),
-                        (unsigned long)(*pte & 0x3FF),
-                        (unsigned long)(*child_pte & 0x3FF));
-            }
+            // lab5 Challenge 2411690: COW trace omitted in Lab6.
         }
 
         start += PGSIZE;
